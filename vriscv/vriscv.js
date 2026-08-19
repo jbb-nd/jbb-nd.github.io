@@ -1530,7 +1530,7 @@ class VRISCVSimulator {
                 
             case 0xA: // slt (set less than)
                 if (rd !== 0) {
-                    this.regs[rd] = (this.regs[rs1] < this.regs[rs2]) ? 1 : 0;
+                    this.regs[rd] = (this.signExtend(this.regs[rs1], 16) < this.signExtend(this.regs[rs2], 16)) ? 1 : 0;
                 }
                 pc += 1;
                 effect = `x${rd} = 0x${this.regs[rd].toString(16)} (${this.signExtend(this.regs[rd], 16)})`;
