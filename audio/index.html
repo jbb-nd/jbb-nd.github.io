@@ -8,9 +8,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600&family=Source+Serif+4:wght@500&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@3.0.2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.1.0"></script>
     <style>
         :root {
             --mw-bg: #f6f3ee;
@@ -211,9 +211,9 @@
                                 <div class="mw-tuner-card border rounded-3 bg-light">
                                     <div id="freqMethodLabel" class="mw-tuner-label">Peak Frequency</div>
                                     <div class="mw-tuner-value">
-                                        <span id="peakFrequency">0</span> Hz
+                                        <span id="peakFrequency">--</span> Hz
                                     </div>
-                                    <div class="mw-tuner-secondary">Period: <span id="peakPeriod">0</span> ms</div>
+                                    <div class="mw-tuner-secondary">Period: <span id="peakPeriod">--</span> ms</div>
                                 </div>
                             </div>
                             <div class="col-6 col-md-6">
@@ -235,10 +235,15 @@
                                             <span class="mw-tuner-dot mw-tuner-dot-sharp"></span>
                                         </span>
                                     </div>
+                                    <div class="mw-tuner-secondary"><span id="centsOff">&nbsp;</span></div>
                                 </div>
                             </div>
                         </div>
-                        <div class="d-flex align-items-center justify-content-end mt-2 gap-2">
+                        <div id="micWarning" class="mw-legend mw-muted mt-2" style="display: none;"></div>
+                        <div class="d-flex flex-wrap align-items-center justify-content-end mt-2 gap-2">
+                            <label for="a4Input" class="mw-muted mb-0" style="font-size: 0.88rem;">A4 =</label>
+                            <input type="number" id="a4Input" class="form-control form-control-sm" style="width: 5.5em;" min="400" max="480" step="0.1" value="440">
+                            <small class="mw-muted me-2">Hz</small>
                             <small class="mw-muted">Pitch:</small>
                             <div class="btn-group btn-group-sm" role="group" aria-label="Pitch detection method">
                                 <button type="button" id="btnPeak" class="btn btn-sm btn-secondary">Peak</button>
@@ -323,6 +328,9 @@
         const freqMethodLabel = document.getElementById('freqMethodLabel');
         const btnPeak = document.getElementById('btnPeak');
         const btnYin = document.getElementById('btnYin');
+        const centsOffDisplay = document.getElementById('centsOff');
+        const a4Input = document.getElementById('a4Input');
+        const micWarning = document.getElementById('micWarning');
 
         const tunerConfig = {
             mode: 'peak',
@@ -331,7 +339,23 @@
             yinThreshold: 0.15,
             pitchUpdateIntervalMs: 150,
             smoothingWindow: 5,
-            emaAlpha: 0.2
+            emaAlpha: 0.2,
+            a4: 440,
+            minSignalRms: 0.0005,   // about -66 dBFS; quieter input is treated as silence
+            peakSnrDb: 20,          // Peak mode: peak must stand this far above the median spectrum level
+            staleTimeoutMs: 2000    // clear the reading after this long with no valid pitch
+        };
+
+        // Ask for the raw microphone signal. Browser voice processing is meant for
+        // calls: noise suppression removes steady tones (a whistle note) and automatic
+        // gain changes the level while a chime decays. Some browsers (notably Safari)
+        // may not honor every setting; checkMicSettings() reports what was granted.
+        const MIC_CONSTRAINTS = {
+            audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false
+            }
         };
 
         let audioContext;
@@ -357,11 +381,12 @@
         async function setupAudio() {
             try {
                 audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaStream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
 
                 if (!mediaStream.active) {
                     throw new Error('Microphone stream is not active.');
                 }
+                checkMicSettings(mediaStream);
 
                 await new Promise(resolve => setTimeout(resolve, 500));
 
@@ -395,13 +420,32 @@
                 mediaStream.getTracks().forEach(track => track.stop());
             }
 
-            mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            mediaStream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
             if (!mediaStream.active) {
                 throw new Error('Microphone stream is not active.');
             }
+            checkMicSettings(mediaStream);
 
             mediaSource = audioContext.createMediaStreamSource(mediaStream);
             mediaSource.connect(analyser);
+        }
+
+        // Show a note if the browser kept any voice processing switched on.
+        function checkMicSettings(stream) {
+            const track = stream.getAudioTracks()[0];
+            const settings = (track && typeof track.getSettings === 'function') ? track.getSettings() : {};
+            const stillOn = [];
+            if (settings.noiseSuppression === true) stillOn.push('noise suppression');
+            if (settings.autoGainControl === true) stillOn.push('automatic gain');
+            if (settings.echoCancellation === true) stillOn.push('echo cancellation');
+
+            if (stillOn.length > 0) {
+                micWarning.textContent = `Note: this browser kept ${stillOn.join(', ')} on, which can affect readings of steady tones.`;
+                micWarning.style.display = '';
+            } else {
+                micWarning.textContent = '';
+                micWarning.style.display = 'none';
+            }
         }
 
         async function resetAudio() {
@@ -432,17 +476,12 @@
             oscilloscopeChart.update();
             spectrumChart.update();
 
-            peakFrequencyDisplay.textContent = '0';
-            peakPeriodDisplay.textContent = '0';
-            noteNameDisplay.textContent = '--';
-            updateAccidentalIndicators(null);
+            showNoReading();
+            micWarning.style.display = 'none';
 
-            updateCharts.tunerBuffer = [];
+            clearPitchHistory();
             updateCharts.lastUpdateTime = null;
             updateCharts.lastPitchTime = null;
-            updateCharts.lastPitchFrequency = null;
-            updateCharts.emaFrequency = null;
-            updateCharts.lastConfidence = null;
 
             setConfidenceDot(null);
         }
@@ -640,42 +679,49 @@
                 if (pitchTime - updateCharts.lastPitchTime >= tunerConfig.pitchUpdateIntervalMs) {
                     let detectedPitch = null;
 
-                    if (tunerConfig.mode === 'peak') {
-                        detectedPitch = {
-                            frequency: computePeakFrequency(frequencyData, audioContext.sampleRate),
-                            confidence: 1
-                        };
-                    } else {
-                        detectedPitch = computeYinPitch(timeDomainData, audioContext.sampleRate, tunerConfig);
+                    if (signalRms(timeDomainData) >= tunerConfig.minSignalRms) {
+                        if (tunerConfig.mode === 'peak') {
+                            const peakFrequency = computePeakFrequency(frequencyData, audioContext.sampleRate, tunerConfig);
+                            detectedPitch = peakFrequency ? { frequency: peakFrequency, confidence: 1 } : null;
+                        } else {
+                            detectedPitch = computeYinPitch(timeDomainData, audioContext.sampleRate, tunerConfig);
+                        }
                     }
 
+                    if (detectedPitch) {
+                        updateCharts.lastValidPitchTime = pitchTime;
+                    }
                     updateCharts.lastPitchFrequency = updateSmoothedFrequency(detectedPitch?.frequency ?? null);
                     updateCharts.lastConfidence = detectedPitch?.confidence ?? null;
                     updateCharts.lastPitchTime = pitchTime;
                 }
 
+                // No valid pitch for a while: forget the old note so a stale
+                // reading isn't mistaken for a current one, and so the next note
+                // starts fresh instead of being averaged with the last one.
+                const lastValid = updateCharts.lastValidPitchTime ?? -Infinity;
+                if (pitchTime - lastValid > tunerConfig.staleTimeoutMs && updateCharts.lastPitchFrequency) {
+                    clearPitchHistory();
+                }
+
                 const smoothedFrequency = updateCharts.lastPitchFrequency || 0;
-                const peakPeriod = (smoothedFrequency > 0) ? (1000 / smoothedFrequency) : 0;
 
                 if (!updateCharts.lastUpdateTime) {
                     updateCharts.lastUpdateTime = performance.now();
                 }
                 const currentTime = performance.now();
                 if (currentTime - updateCharts.lastUpdateTime >= 500) {
-                    peakFrequencyDisplay.textContent = smoothedFrequency.toFixed(0);
-                    peakPeriodDisplay.textContent = peakPeriod.toFixed(2);
-
                     if (smoothedFrequency > 0) {
-                        const noteInfo = identifyNote(smoothedFrequency);
-                        const noteName = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][noteInfo.noteIndex];
+                        const noteInfo = identifyNote(smoothedFrequency, tunerConfig.a4);
 
-                        noteNameDisplay.textContent = noteName;
+                        peakFrequencyDisplay.textContent = smoothedFrequency.toFixed(1);
+                        peakPeriodDisplay.textContent = (1000 / smoothedFrequency).toFixed(3);
+                        noteNameDisplay.textContent = `${noteInfo.name}${noteInfo.octave}`;
+                        centsOffDisplay.textContent = formatCents(noteInfo.centsOff);
                         setConfidenceDot(updateCharts.lastConfidence);
                         updateAccidentalIndicators(noteInfo.centsOff);
                     } else {
-                        noteNameDisplay.textContent = '--';
-                        updateAccidentalIndicators(null);
-                        setConfidenceDot(null);
+                        showNoReading();
                     }
 
                     updateCharts.lastUpdateTime = currentTime;
@@ -689,39 +735,93 @@
             }
         }
 
-        function identifyNote(frequency) {
-            const A0 = 27.5;
-            const SEMITONE_RATIO = Math.pow(2, 1 / 12);
+        const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
-            const semitonesFromA0 = Math.round(12 * Math.log2(frequency / A0));
-            const noteIndex = (semitonesFromA0 + 9) % 12;
-            const octave = Math.floor((semitonesFromA0 + 9) / 12);
-            const closestNoteFrequency = A0 * Math.pow(SEMITONE_RATIO, semitonesFromA0);
-            const centsOff = Math.round(1200 * Math.log2(frequency / closestNoteFrequency));
-
-            return { noteIndex, octave, centsOff };
+        // Nearest equal-tempered note (name, octave) and how far off it is in cents,
+        // relative to the chosen A4 reference. MIDI note 69 is A4.
+        function identifyNote(frequency, a4 = 440) {
+            const midiExact = 69 + 12 * Math.log2(frequency / a4);
+            const midi = Math.round(midiExact);
+            return {
+                name: NOTE_NAMES[((midi % 12) + 12) % 12],
+                octave: Math.floor(midi / 12) - 1,
+                centsOff: 100 * (midiExact - midi)
+            };
         }
 
-        function computePeakFrequency(spectrumData, sampleRate) {
+        function formatCents(cents) {
+            const rounded = Math.round(cents * 10) / 10;
+            if (rounded === 0) {
+                return '0.0 cents';
+            }
+            return `${rounded > 0 ? '+' : '\u2212'}${Math.abs(rounded).toFixed(1)} cents`;
+        }
+
+        function showNoReading() {
+            peakFrequencyDisplay.textContent = '--';
+            peakPeriodDisplay.textContent = '--';
+            noteNameDisplay.textContent = '--';
+            centsOffDisplay.innerHTML = '&nbsp;';
+            updateAccidentalIndicators(null);
+            setConfidenceDot(null);
+        }
+
+        function clearPitchHistory() {
+            updateCharts.tunerBuffer = [];
+            updateCharts.emaFrequency = null;
+            updateCharts.lastPitchFrequency = null;
+            updateCharts.lastConfidence = null;
+            updateCharts.lastValidPitchTime = null;
+        }
+
+        function signalRms(samples) {
+            let sum = 0;
+            for (let i = 0; i < samples.length; i++) {
+                sum += samples[i] * samples[i];
+            }
+            return Math.sqrt(sum / samples.length);
+        }
+
+        // Strongest spectral peak between config.minFrequency and config.maxFrequency,
+        // refined by parabolic interpolation on the dB values. Returns null unless the
+        // peak stands at least config.peakSnrDb above the median level of that band,
+        // so background noise is not reported as a pitch.
+        function computePeakFrequency(spectrumData, sampleRate, config) {
+            const binHz = (sampleRate / 2) / spectrumData.length;
+            const lo = Math.max(1, Math.ceil(config.minFrequency / binHz));
+            const hi = Math.min(spectrumData.length - 2, Math.floor(config.maxFrequency / binHz));
+            if (hi <= lo) {
+                return null;
+            }
+
             let maxAmplitude = -Infinity;
-            let maxIndex = 0;
-            for (let i = 1; i < spectrumData.length - 1; i++) {
+            let maxIndex = lo;
+            for (let i = lo; i <= hi; i++) {
                 if (spectrumData[i] > maxAmplitude) {
                     maxAmplitude = spectrumData[i];
                     maxIndex = i;
                 }
             }
 
-            let refinedIndex = maxIndex;
-            if (maxIndex > 0 && maxIndex < spectrumData.length - 1) {
-                const x0 = spectrumData[maxIndex - 1];
-                const x1 = spectrumData[maxIndex];
-                const x2 = spectrumData[maxIndex + 1];
-                refinedIndex = maxIndex + (x2 - x0) / (2 * (2 * x1 - x2 - x0));
+            const band = Array.from(spectrumData.subarray(lo, hi + 1)).filter(Number.isFinite).sort((a, b) => a - b);
+            if (band.length === 0 || !Number.isFinite(maxAmplitude)) {
+                return null;
+            }
+            const medianLevel = band[Math.floor(band.length / 2)];
+            if (maxAmplitude - medianLevel < config.peakSnrDb) {
+                return null;
             }
 
-            const nyquist = sampleRate / 2;
-            return (refinedIndex / spectrumData.length) * nyquist;
+            let refinedIndex = maxIndex;
+            const x0 = spectrumData[maxIndex - 1];
+            const x1 = spectrumData[maxIndex];
+            const x2 = spectrumData[maxIndex + 1];
+            const denom = 2 * x1 - x2 - x0;
+            if (Number.isFinite(x0) && Number.isFinite(x2) && denom !== 0) {
+                refinedIndex = maxIndex + (x2 - x0) / (2 * denom);
+            }
+
+            return refinedIndex * binHz;
         }
 
         function computeYinPitch(samples, sampleRate, config) {
@@ -908,6 +1008,18 @@
 
         btnPeak.addEventListener('click', () => setTunerMode('peak'));
         btnYin.addEventListener('click', () => setTunerMode('yin'));
+
+        // Reference pitch for note names and cents. Ignore values outside a sensible
+        // range while the user is still typing.
+        a4Input.addEventListener('input', () => {
+            const value = parseFloat(a4Input.value);
+            if (Number.isFinite(value) && value >= 400 && value <= 480) {
+                tunerConfig.a4 = value;
+                a4Input.classList.remove('is-invalid');
+            } else {
+                a4Input.classList.add('is-invalid');
+            }
+        });
 
         setTunerMode('peak');
 
