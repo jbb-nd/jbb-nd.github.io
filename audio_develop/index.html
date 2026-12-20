@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Making Waves Audio Tool: Developer Page</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #0a0a0c; color: #ececec; font-size: 0.90rem; }
+        h1 { font-size: 1.35rem; color: #4af; margin-bottom: 0.2rem; }
+        .info-note { color: #889; font-size: 0.88rem; }
+        .panel { background: #16161a; border: 1px solid #2a2a2e; border-radius: 6px; padding: 16px; margin-bottom: 16px; }
+        .panel-title { font-size: 1rem; color: #4af; margin-bottom: 0.6rem; }
+        .panel-title .info-note { font-size: 0.88rem; }
+        label, .form-label { font-size: 0.82rem; color: #ccc; margin-bottom: 0.15rem; }
+        .form-control, .form-select { font-size: 0.88rem; }
+        .btn { font-size: 0.82rem; }
+        .settings-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 10px; }
+        .settings-grid input { width: 100%; }
+        canvas { display: block; background: #000; border-radius: 4px; }
+        #fileTable { font-size: 0.85rem; margin-bottom: 0; }
+        #fileTable td, #fileTable th { padding: 3px 6px; white-space: nowrap; }
+        #fileTable tbody tr { cursor: pointer; }
+        #fileTable tbody tr.selected td { background: #1d3550; }
+        #fileTable td.num { text-align: right; font-variant-numeric: tabular-nums; }
+        #fileTable td.err { color: #f88; white-space: normal; }
+        .table-wrap { max-height: 360px; overflow-y: auto; }
+        #report { font-size: 0.85rem; color: #ececec; background: #000; padding: 12px; border-radius: 4px; min-height: 4em; margin: 0; white-space: pre; overflow-x: auto; }
+        .drop-hint { color: #889; font-size: 0.82rem; }
+        .level { height: 8px; background: #000; border-radius: 4px; overflow: hidden; }
+        #levelBar { height: 100%; width: 0; background: #3c8; }
+        #liveStatus { color: #ececec; font-size: 0.88rem; }
+        body.dragging .drop-target { outline: 2px dashed #4af; outline-offset: 4px; }
+    </style>
+</head>
+<body>
+<div class="container-fluid py-3 px-4">
+    <h1>Audio Tool: Developer Page</h1>
+    <p class="info-note">
+        Analysis engine for the new tuner (Phase 3 of <code>notes/tuner_improvements.md</code>), for checking methods and settings;
+        not for students. With the same settings, results should match <code>python/estimate_fundamental/estimate_fundamental.py</code>.
+    </p>
+
+    <div class="row g-3">
+        <div class="col-md-5">
+            <div class="panel drop-target">
+                <h2 class="panel-title">Recordings</h2>
+                <input type="file" id="fileInput" class="form-control" accept=".wav,audio/wav,audio/x-wav" multiple>
+                <div class="drop-hint mt-1">Or drop WAV files anywhere on the page. Arrow keys move through the list.</div>
+
+                <div class="mt-3">
+                    <label for="method">Method</label>
+                    <select id="method" class="form-select form-select-sm">
+                        <option value="auto">Auto, by file name (acoustic_, electric_, bass_, string_, whistle_, voice_ = harmonic)</option>
+                        <option value="peaks">Peaks and split pairs (chimes, bars)</option>
+                        <option value="harmonic">Harmonic series (strings, whistle, voice)</option>
+                    </select>
+                </div>
+
+                <div class="settings-grid mt-3">
+                    <div><label for="tStart">Start (s after onset)</label><input type="number" id="tStart" class="form-control form-control-sm" value="0.15" step="0.05" min="0"></div>
+                    <div><label for="tLen">Length (s)</label><input type="number" id="tLen" class="form-control form-control-sm" value="1" step="0.1" min="0.2"></div>
+                    <div><label for="fMin">Min Hz</label><input type="number" id="fMin" class="form-control form-control-sm" placeholder="70 / 30" step="10" min="0"></div>
+                    <div><label for="fMax">Max Hz</label><input type="number" id="fMax" class="form-control form-control-sm" value="8000" step="100"></div>
+                    <div><label for="snrDb">SNR (dB)</label><input type="number" id="snrDb" class="form-control form-control-sm" value="20" step="1"></div>
+                    <div><label for="rangeDb">Range (dB)</label><input type="number" id="rangeDb" class="form-control form-control-sm" value="60" step="5"></div>
+                    <div><label for="pairPct">Pair (%)</label><input type="number" id="pairPct" class="form-control form-control-sm" value="5" step="0.5" min="0"></div>
+                    <div><label for="a4">A4 (Hz)</label><input type="number" id="a4" class="form-control form-control-sm" value="440" step="0.1"></div>
+                </div>
+                <div class="drop-hint mt-1">Empty Min Hz means the method's default: 70 Hz for peaks (above mains hum), 30 Hz for harmonic (bass).</div>
+            </div>
+
+            <div class="panel">
+                <h2 class="panel-title">Live capture</h2>
+                <div class="d-flex gap-2 align-items-center flex-wrap">
+                    <button id="micButton" class="btn btn-sm btn-outline-primary">Start microphone</button>
+                    <select id="liveSound" class="form-select form-select-sm" style="width: auto;" aria-label="Sound to capture">
+                        <option value="chime">Chime or bar (peaks)</option>
+                        <option value="string">Guitar or bass (harmonic)</option>
+                        <option value="whistle">Whistle (harmonic)</option>
+                        <option value="voice">Voice (harmonic)</option>
+                    </select>
+                    <button id="measureButton" class="btn btn-sm btn-primary" disabled>Measure</button>
+                </div>
+                <div class="level mt-2"><div id="levelBar"></div></div>
+                <div id="levelText" class="drop-hint">Microphone off.</div>
+                <div id="liveStatus" class="mt-1">Start the microphone, press Measure, then play one note.</div>
+                <div id="micInfo" class="drop-hint mt-1"></div>
+                <div class="drop-hint mt-1">
+                    Measure waits for a level about 12 dB above the background, then records from 0.3 s before the note
+                    to Start + Length + 0.5 s after it, using the settings above. Suggested Start / Length: chime 0.15 / 1;
+                    guitar or bass 0.75 / 1.5 (skips the glide after the pluck); whistle or voice 0.5 / 2.
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h2 class="panel-title mb-0">Results</h2>
+                    <div>
+                        <button id="wavButton" class="btn btn-sm btn-outline-primary" disabled>Save WAV</button>
+                        <button id="csvButton" class="btn btn-sm btn-outline-primary" disabled>Download CSV</button>
+                        <button id="clearButton" class="btn btn-sm btn-outline-secondary" disabled>Clear</button>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table class="table table-sm table-dark" id="fileTable">
+                        <thead><tr><th>File</th><th>Result</th><th class="text-end">Hz</th><th>Note</th><th class="text-end">Cents</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="info-note mt-2" id="tableNote">No recordings loaded.</div>
+            </div>
+        </div>
+
+        <div class="col-md-7">
+            <div class="panel">
+                <h2 class="panel-title">Recording <span class="info-note">(shaded: analysis window; green line: detected onset)</span></h2>
+                <canvas id="waveCanvas"></canvas>
+            </div>
+            <div class="panel">
+                <h2 class="panel-title">Spectrum <span class="info-note">(drag to zoom, double-click to reset)</span></h2>
+                <canvas id="specCanvas"></canvas>
+                <div class="info-note mt-1">
+                    dB relative to the strongest peak. Dashed line: level a peak must reach (local noise floor + SNR, or strongest − range).
+                    Markers: <span style="color:#3c8">harmonic n</span>, <span style="color:#fa4">split pair</span>,
+                    <span style="color:#4af">other peak</span>, <span style="color:#889">not used</span>.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="panel-title mb-0">Report <span class="info-note">(same layout as estimate_fundamental.py)</span></h2>
+            <button id="copyButton" class="btn btn-sm btn-outline-primary" disabled>Copy report</button>
+        </div>
+        <pre id="report"></pre>
+    </div>
+</div>
+
+    <script>
+// TUNER ENGINE START (the parity test in python/estimate_fundamental/js_parity extracts the code between these markers)
+//
+// Pitch analysis for the Making Waves audio tool: a JavaScript port of
+// python/estimate_fundamental/estimate_fundamental.py, function for function.
+// No user-interface code here, so the same code runs in the browser and in Node.
+//
+//   readWav            WAV file bytes -> mono samples
+//   findSpectralPeaks  samples -> significant spectral peaks (shared first stage)
+//   analyzePeaks       chimes and bars: peaks plus split mode pairs
+//   analyzeHarmonic    strings, whistle, voice: harmonic-series fit giving f0 and B
+const TunerEngine = (() => {
+    'use strict';
+
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+    // Nearest equal-tempered note (e.g. "A4") and deviation in cents.
+    function noteAndCents(f, a4 = 440) {
+        const midi = 69 + 12 * Math.log2(f / a4);
+        const n = Math.round(midi);
+        return { name: NOTE_NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1), cents: 100 * (midi - n) };
+    }
+
+    // ---------------------------------------------------------------- WAV files
+
+    // Read a WAV file (an ArrayBuffer) into mono samples. Handles 8/16/24/32-bit
+    // integer and 32/64-bit float data; stereo is averaged to mono. The scale
+    // does not matter: findSpectralPeaks normalizes. Written out by hand rather
+    // than using the browser's decodeAudioData, which may resample.
+    function readWav(buffer) {
+        const view = new DataView(buffer);
+        const tag = (o) => String.fromCharCode(view.getUint8(o), view.getUint8(o + 1), view.getUint8(o + 2), view.getUint8(o + 3));
+        if (view.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') {
+            throw new Error('Not a WAV file.');
+        }
+        let fmt = null;
+        let dataStart = -1;
+        let dataBytes = 0;
+        for (let o = 12; o + 8 <= view.byteLength;) {
+            const id = tag(o);
+            const size = view.getUint32(o + 4, true);
+            if (id === 'fmt ') {
+                let format = view.getUint16(o + 8, true);
+                if (format === 0xFFFE && size >= 26) {
+                    format = view.getUint16(o + 32, true); // "extensible": the real format code starts the sub-format GUID
+                }
+                fmt = {
+                    format,
+                    channels: view.getUint16(o + 10, true),
+                    fs: view.getUint32(o + 12, true),
+                    bits: view.getUint16(o + 22, true),
+                };
+            } else if (id === 'data') {
+                dataStart = o + 8;
+                dataBytes = Math.min(size, view.byteLength - dataStart);
+            }
+            o += 8 + size + (size % 2);
+        }
+        if (!fmt || dataStart < 0) {
+            throw new Error('WAV file is missing its format or data section.');
+        }
+
+        const { format, channels, fs, bits } = fmt;
+        const bytes = bits / 8;
+        let read;
+        if (format === 1 && bits === 8) read = (o) => view.getUint8(o) - 128;
+        else if (format === 1 && bits === 16) read = (o) => view.getInt16(o, true);
+        else if (format === 1 && bits === 24) read = (o) => (view.getInt8(o + 2) << 16) | (view.getUint8(o + 1) << 8) | view.getUint8(o);
+        else if (format === 1 && bits === 32) read = (o) => view.getInt32(o, true);
+        else if (format === 3 && bits === 32) read = (o) => view.getFloat32(o, true);
+        else if (format === 3 && bits === 64) read = (o) => view.getFloat64(o, true);
+        else throw new Error(`Unsupported WAV format (code ${format}, ${bits}-bit).`);
+
+        const frames = Math.floor(dataBytes / (bytes * channels));
+        const samples = new Float64Array(frames);
+        for (let i = 0; i < frames; i++) {
+            let sum = 0;
+            for (let c = 0; c < channels; c++) {
+                sum += read(dataStart + (i * channels + c) * bytes);
+            }
+            samples[i] = sum / channels;
+        }
+        return { fs, samples };
+    }
+
+    // Encode mono samples as a 32-bit float WAV file (an ArrayBuffer). Float
+    // keeps the recorded level exactly; Audacity, scipy and readWav read it.
+    function writeWav(samples, fs) {
+        const n = samples.length;
+        const buffer = new ArrayBuffer(44 + 4 * n);
+        const view = new DataView(buffer);
+        const text = (o, str) => [...str].forEach((ch, i) => view.setUint8(o + i, ch.charCodeAt(0)));
+        text(0, 'RIFF');
+        view.setUint32(4, 36 + 4 * n, true);
+        text(8, 'WAVE');
+        text(12, 'fmt ');
+        view.setUint32(16, 16, true);     // size of the format section
+        view.setUint16(20, 3, true);      // format code 3: IEEE float
+        view.setUint16(22, 1, true);      // one channel
+        view.setUint32(24, fs, true);     // samples per second
+        view.setUint32(28, 4 * fs, true); // bytes per second
+        view.setUint16(32, 4, true);      // bytes per sample frame
+        view.setUint16(34, 32, true);     // bits per sample
+        text(36, 'data');
+        view.setUint32(40, 4 * n, true);
+        for (let i = 0; i < n; i++) view.setFloat32(44 + 4 * i, samples[i], true);
+        return buffer;
+    }
+
+    // ---------------------------------------------------------- signal basics
+
+    // Index of the first sample whose short-term envelope (max |x| over 5 ms
+    // blocks) reaches frac of the loudest block: the start of the note.
+    function findOnset(x, fs, frac = 0.3) {
+        const hop = Math.max(1, Math.trunc(0.005 * fs));
+        const nblk = Math.floor(x.length / hop);
+        const env = new Float64Array(nblk);
+        let envMax = 0;
+        for (let b = 0; b < nblk; b++) {
+            let m = 0;
+            for (let i = b * hop; i < (b + 1) * hop; i++) {
+                m = Math.max(m, Math.abs(x[i]));
+            }
+            env[b] = m;
+            envMax = Math.max(envMax, m);
+        }
+        for (let b = 0; b < nblk; b++) {
+            if (env[b] >= frac * envMax) return b * hop;
+        }
+        return 0;
+    }
+
+    // 4-term Blackman-Harris window of length n (periodic form, for FFTs).
+    // Its sidelobes are ~92 dB down, so a strong partial does not leak into a
+    // fan of false "peaks" beside it.
+    function blackmanHarris(n) {
+        const w = new Float64Array(n);
+        for (let k = 0; k < n; k++) {
+            const t = 2 * Math.PI * k / n;
+            w[k] = 0.35875 - 0.48829 * Math.cos(t) + 0.14128 * Math.cos(2 * t) - 0.01168 * Math.cos(3 * t);
+        }
+        return w;
+    }
+
+    // In-place radix-2 FFT of a complex signal (re, im); length a power of 2.
+    function fft(re, im) {
+        const n = re.length;
+        // Reorder into bit-reversed index order
+        for (let i = 1, j = 0; i < n; i++) {
+            let bit = n >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) {
+                [re[i], re[j]] = [re[j], re[i]];
+                [im[i], im[j]] = [im[j], im[i]];
+            }
+        }
+        // Combine ever-longer transforms: butterflies of length 2, 4, 8, ...
+        for (let len = 2; len <= n; len <<= 1) {
+            const half = len >> 1;
+            for (let k = 0; k < half; k++) {
+                const wr = Math.cos(-2 * Math.PI * k / len);
+                const wi = Math.sin(-2 * Math.PI * k / len);
+                for (let i = k; i < n; i += len) {
+                    const j = i + half;
+                    const tr = re[j] * wr - im[j] * wi;
+                    const ti = re[j] * wi + im[j] * wr;
+                    re[j] = re[i] - tr;
+                    im[j] = im[i] - ti;
+                    re[i] += tr;
+                    im[i] += ti;
+                }
+            }
+        }
+    }
+
+    // How far (dB) you must descend from peak p before climbing higher.
+    // Walk left from p until the spectrum rises above mag[p] (or the band
+    // ends), noting the lowest point passed; do the same to the right. The
+    // higher of the two low points is the "saddle"; prominence is the peak's
+    // height above it. Small ripples on the side of a big peak have tiny
+    // prominence even when they are loud.
+    function prominence(mag, p) {
+        let lowL = mag[p];
+        for (let i = p - 1; i >= 0 && mag[i] <= mag[p]; i--) lowL = Math.min(lowL, mag[i]);
+        let lowR = mag[p];
+        for (let i = p + 1; i < mag.length && mag[i] <= mag[p]; i++) lowR = Math.min(lowR, mag[i]);
+        return mag[p] - Math.max(lowL, lowR);
+    }
+
+    // Median of mag over the window [p - half, p + half]; indices past either
+    // end repeat the end value.
+    function medianAround(mag, p, half) {
+        const vals = new Float64Array(2 * half + 1);
+        for (let k = -half; k <= half; k++) {
+            vals[k + half] = mag[Math.min(mag.length - 1, Math.max(0, p + k))];
+        }
+        vals.sort();
+        return vals[half];
+    }
+
+    // ------------------------------------------------------- spectral peaks
+
+    // The significant spectral peaks of a recorded note.
+    // Returns { fs, onset, i0, i1, pkF, pkDb, spectrum }: the sample indices
+    // of the analysis window, the peak frequencies (Hz, interpolated) and
+    // levels (dB) in increasing frequency order, and the band's spectrum
+    // { freqs, mag, df, floorHalf, magMax } for plotting.
+    function findSpectralPeaks(samples, fs, {
+        tStart = 0.15,  // seconds after onset (skip the strike transient)
+        tLen = 1.0,     // seconds to analyze; longer = finer resolution
+        fMin = 70,      // Hz; above 50/60 Hz mains hum
+        fMax = 8000,    // Hz
+        snrDb = 20,     // peak must exceed the local noise floor by this much
+        rangeDb = 60,   // ...and be within this many dB of the strongest
+    } = {}) {
+        // Remove any DC offset and normalize
+        const x = Float64Array.from(samples);
+        let mean = 0;
+        for (const v of x) mean += v;
+        mean /= x.length;
+        let peak = 0;
+        for (let i = 0; i < x.length; i++) {
+            x[i] -= mean;
+            peak = Math.max(peak, Math.abs(x[i]));
+        }
+        if (peak > 0) {
+            for (let i = 0; i < x.length; i++) x[i] /= peak;
+        }
+
+        // Align the analysis window to the start of the note, not the recording
+        const onset = findOnset(x, fs);
+        const i0 = onset + Math.trunc(tStart * fs);
+        const i1 = Math.min(i0 + Math.trunc(tLen * fs), x.length);
+        const segLen = Math.max(0, i1 - i0);
+        if (segLen < Math.trunc(0.2 * fs)) {
+            throw new Error(`Only ${(segLen / fs).toFixed(2)} s available after the note starts at ${(onset / fs).toFixed(2)} s; ` +
+                'use a longer recording or a shorter analysis window.');
+        }
+
+        // Window, zero-pad to 4x or more (smooths the interpolation; the
+        // resolution is set by the segment length), and transform
+        const nfft = 2 ** Math.ceil(Math.log2(segLen) + 2);
+        const re = new Float64Array(nfft);
+        const im = new Float64Array(nfft);
+        const w = blackmanHarris(segLen);
+        for (let k = 0; k < segLen; k++) re[k] = x[i0 + k] * w[k];
+        fft(re, im);
+
+        // Spectrum in dB, kept only for the band fMin..fMax
+        const df = 1 / (nfft * (1 / fs)); // Hz per FFT bin
+        let kLo = 0;
+        while (kLo * df < fMin) kLo++;
+        let kHi = nfft / 2;
+        while (kHi * df > fMax) kHi--;
+        const nb = kHi - kLo + 1;
+        const mag = new Float64Array(nb);
+        const freqs = new Float64Array(nb);
+        let magMax = -Infinity;
+        for (let b = 0; b < nb; b++) {
+            const k = kLo + b;
+            freqs[b] = k * df;
+            mag[b] = 20 * Math.log10(Math.sqrt(re[k] * re[k] + im[k] * im[k]) + 1e-12);
+            magMax = Math.max(magMax, mag[b]);
+        }
+
+        // Local noise floor: median over ~100 Hz of spectrum around each
+        // candidate. Robust to the rising low-frequency rumble that fools a
+        // single global threshold.
+        const floorHalf = ((Math.trunc(100 / df) | 1) - 1) / 2;
+
+        // Peaks: local maxima that stand at least snrDb above the local noise
+        // floor, lie within rangeDb of the strongest, and are distinct bumps
+        // rather than ripples on the side of a bigger peak (prominence >= 6
+        // dB). The cheap level tests run first.
+        const peaks = [];
+        for (let p = 1; p < nb - 1; p++) {
+            if (!(mag[p] > mag[p - 1] && mag[p] >= mag[p + 1])) continue;
+            if (mag[p] < magMax - rangeDb) continue;
+            if (mag[p] - medianAround(mag, p, floorHalf) < snrDb) continue;
+            if (prominence(mag, p) < 6) continue;
+            peaks.push(p);
+        }
+        if (peaks.length === 0) {
+            throw new Error('No clear peaks found. Try a lower SNR threshold or a steadier part of the note.');
+        }
+
+        // Parabolic interpolation on the dB spectrum (sub-cent accuracy)
+        const pkF = new Float64Array(peaks.length);
+        const pkDb = new Float64Array(peaks.length);
+        peaks.forEach((p, i) => {
+            const a = mag[p - 1], b = mag[p], c = mag[p + 1];
+            const denom = a - 2 * b + c;
+            const delta = denom !== 0 ? 0.5 * (a - c) / denom : 0;
+            pkF[i] = freqs[p] + delta * df;
+            pkDb[i] = b;
+        });
+        return { fs, onset, i0, i1, pkF, pkDb, spectrum: { freqs, mag, df, floorHalf, magMax } };
+    }
+
+    function argMax(a) {
+        let j = 0;
+        for (let i = 1; i < a.length; i++) if (a[i] > a[j]) j = i;
+        return j;
+    }
+
+    // ------------------------------------------------ chimes and bars: peaks
+
+    // Peaks of an inharmonic sound (chime, bar), with split mode pairs.
+    //
+    // A slightly oval or seamed tube splits each bending mode into two close
+    // frequencies (one per principal bending direction), heard as beats. To
+    // first order they shift symmetrically about the round-tube frequency, so
+    // their mean is what a length model predicts. Peaks whose neighbors are
+    // within pairPct % form a group; in each group the two strongest are the
+    // pair. Extra weak members are usually distortion products (e.g. 2*f2 - f1)
+    // and are flagged but not averaged.
+    //
+    // Returns { fs, onset, i0, i1, peaks: [[Hz, dB]...], pairs: [[lo, hi]...]
+    // (indices into peaks), extras, fLow, fStrong }.
+    function analyzePeaks(samples, fs, { pairPct = 5, ...peakOptions } = {}) {
+        const sp = findSpectralPeaks(samples, fs, peakOptions);
+        const { pkF, pkDb } = sp;
+
+        const groups = [];
+        let cur = [0];
+        for (let j = 1; j < pkF.length; j++) {
+            if (pkF[j] / pkF[j - 1] - 1 < pairPct / 100) {
+                cur.push(j);
+            } else {
+                groups.push(cur);
+                cur = [j];
+            }
+        }
+        groups.push(cur);
+
+        const pairs = [];
+        const extras = [];
+        for (const g of groups) {
+            if (g.length < 2) continue;
+            const byLevel = [...g].sort((a, b) => pkDb[b] - pkDb[a]); // strongest first (stable sort)
+            pairs.push(byLevel.slice(0, 2).sort((a, b) => a - b));
+            extras.push(...byLevel.slice(2));
+        }
+        extras.sort((a, b) => a - b);
+
+        return {
+            method: 'peaks', fs, onset: sp.onset, i0: sp.i0, i1: sp.i1,
+            peaks: Array.from(pkF, (f, i) => [f, pkDb[i]]),
+            pairs, extras,
+            fLow: pkF[0],
+            fStrong: pkF[argMax(pkDb)],
+            spectrum: sp.spectrum,
+        };
+    }
+
+    // ------------------------------------- strings, whistle, voice: harmonics
+
+    // Assign peaks to harmonic numbers 1..nMax of a predicted series.
+    // predict(n) gives the expected frequency of harmonic n. Each harmonic
+    // takes the strongest peak within tolCents of it. Returns [[n, peak
+    // index]...] in increasing n.
+    function matchSeries(pkF, pkW, predict, nMax, tolCents) {
+        const matched = [];
+        for (let n = 1; n <= nMax; n++) {
+            const fn = predict(n);
+            if (fn > pkF[pkF.length - 1] * 1.01) break;
+            let best = -1;
+            for (let j = 0; j < pkF.length; j++) {
+                if (Math.abs(1200 * Math.log2(pkF[j] / fn)) < tolCents && (best < 0 || pkW[j] > pkW[best])) {
+                    best = j;
+                }
+            }
+            if (best >= 0) matched.push([n, best]);
+        }
+        return matched;
+    }
+
+    // Fit f_n = n * f0 * sqrt(1 + B n^2) to measured harmonics.
+    //
+    // Squaring and dividing by n^2 gives a straight line:
+    //     (f_n / n)^2 = f0^2 + f0^2 B * n^2
+    // so a weighted line fit of y = (f_n/n)^2 against x = n^2 gives
+    // f0 = sqrt(intercept) and B = slope / intercept. Weights are the peak
+    // magnitudes, so strong harmonics count most.
+    //
+    // Returns { f0, B, rmsCents }. With fewer than 3 harmonics B is fixed at 0.
+    function fitStiffString(ns, fs, ws) {
+        const W = ws.reduce((s, w) => s + w, 0);
+        let f0, B;
+        if (ns.length >= 3) {
+            const xs = ns.map((n) => n * n);
+            const ys = ns.map((n, i) => (fs[i] / n) ** 2);
+            const xm = xs.reduce((s, x, i) => s + ws[i] * x, 0) / W;
+            const ym = ys.reduce((s, y, i) => s + ws[i] * y, 0) / W;
+            let sxx = 0, sxy = 0;
+            for (let i = 0; i < ns.length; i++) {
+                sxx += ws[i] * (xs[i] - xm) ** 2;
+                sxy += ws[i] * (xs[i] - xm) * (ys[i] - ym);
+            }
+            const slope = sxy / sxx;
+            const intercept = ym - slope * xm;
+            f0 = Math.sqrt(intercept);
+            B = slope / intercept;
+        } else {
+            f0 = ns.reduce((s, n, i) => s + ws[i] * fs[i] / n, 0) / W;
+            B = 0;
+        }
+        let sumR2 = 0;
+        ns.forEach((n, i) => {
+            const r = 1200 * Math.log2(fs[i] / (n * f0 * Math.sqrt(1 + B * n * n)));
+            sumR2 += ws[i] * r * r;
+        });
+        return { f0, B, rmsCents: Math.sqrt(sumR2 / W) };
+    }
+
+    // Fundamental of a harmonic sound (string, voice, whistle) from its whole
+    // harmonic series, robust to a weak fundamental and to other strings
+    // ringing in sympathy.
+    //
+    // 1. Candidate fundamentals: each peak divided by 1..4.
+    // 2. Score each candidate by the peak magnitude its series explains
+    //    (harmonics 1..10, within 40 cents), times the fraction of those
+    //    harmonics actually present. The completeness factor stops f0/2 from
+    //    winning by "explaining" every peak as an even harmonic.
+    // 3. Fit f_n = n f0 sqrt(1 + B n^2) to the matched harmonics (a straight
+    //    line in (f_n/n)^2 vs n^2), then re-match higher harmonics against the
+    //    fitted model and refit. For a string, B measures bending stiffness,
+    //    which makes the upper partials run sharp. For a whistle or voice B is
+    //    just a small fitting term near zero.
+    //
+    // Returns { fs, onset, i0, i1, peaks: [[Hz, dB]...], series: [[n, peak
+    // index]...], f0, B, rmsCents }.
+    function analyzeHarmonic(samples, fs, { fMin = 30, fMax = 8000, ...peakOptions } = {}) {
+        const sp = findSpectralPeaks(samples, fs, { fMin, fMax, ...peakOptions });
+        const { pkF, pkDb } = sp;
+        const pkW = Array.from(pkDb, (d) => 10 ** (d / 20)); // linear magnitude
+
+        let best = null;
+        for (const f of pkF) {
+            for (let k = 1; k <= 4; k++) {
+                const c = f / k;
+                if (c < fMin) break;
+                const m = matchSeries(pkF, pkW, (n) => n * c, 10, 40);
+                if (m.length === 0) continue;
+                const top = m[m.length - 1][0];
+                const explained = m.reduce((s, [, j]) => s + pkW[j], 0);
+                const score = explained * m.length / top;
+                if (best === null || score > best.score) best = { score, c, m };
+            }
+        }
+        if (best === null) throw new Error('No harmonic series found.');
+
+        const fit = (m) => fitStiffString(m.map(([n]) => n), m.map(([, j]) => pkF[j]), m.map(([, j]) => pkW[j]));
+        const nAll = Math.floor(fMax / best.c);
+        let m = best.m;
+        for (const tol of [40, 25, 15]) {
+            const { f0, B } = fit(m);
+            m = matchSeries(pkF, pkW, (n) => n * f0 * Math.sqrt(Math.max(1 + B * n * n, 1e-9)), nAll, tol);
+            if (m.length === 0) throw new Error('Harmonic fit lost every harmonic.');
+        }
+        const { f0, B, rmsCents } = fit(m);
+
+        return {
+            method: 'harmonic', fs, onset: sp.onset, i0: sp.i0, i1: sp.i1,
+            peaks: Array.from(pkF, (f, i) => [f, pkDb[i]]),
+            series: m, f0, B, rmsCents,
+            spectrum: sp.spectrum,
+        };
+    }
+
+    return { noteAndCents, readWav, writeWav, findOnset, blackmanHarris, fft, prominence, medianAround, findSpectralPeaks, analyzePeaks, matchSeries, fitStiffString, analyzeHarmonic };
+})();
+// TUNER ENGINE END
+    </script>
+    <script>
+// Developer page interface: load WAV files, run TunerEngine, show the report,
+// the recording and the spectrum. All analysis is in TunerEngine above.
+(() => {
+    'use strict';
+
+    const $ = (id) => document.getElementById(id);
+    const HARMONIC_NAMES = /^(acoustic|electric|bass|string|whistle|voice)_/i;
+    const C = { accent: '#4af', muted: '#889', green: '#3c8', orange: '#fa4', text: '#ccc', grid: '#26262b', axis: '#666' };
+    const FONT = '13px system-ui, sans-serif';
+
+    const entries = [];   // { name, fs, samples, method, result, error }
+    let current = null;   // the entry shown in the plots and report
+    let specView = null;  // [fLo, fHi] in Hz, or null for the default view
+
+    // ------------------------------------------------------------ settings
+
+    function settings() {
+        const num = (id, dflt) => {
+            const v = parseFloat($(id).value);
+            return Number.isFinite(v) ? v : dflt;
+        };
+        return {
+            method: $('method').value,
+            tStart: num('tStart', 0.15), tLen: num('tLen', 1),
+            fMin: num('fMin', null), fMax: num('fMax', 8000),
+            snrDb: num('snrDb', 20), rangeDb: num('rangeDb', 60),
+            pairPct: num('pairPct', 5), a4: num('a4', 440),
+        };
+    }
+
+    function analyze(entry, s) {
+        if (!entry.samples) return; // unreadable file: keep its read error
+        entry.method = s.method !== 'auto' ? s.method : (HARMONIC_NAMES.test(entry.name) ? 'harmonic' : 'peaks');
+        const opts = { tStart: s.tStart, tLen: s.tLen, fMax: s.fMax, snrDb: s.snrDb, rangeDb: s.rangeDb };
+        if (s.fMin !== null) opts.fMin = s.fMin;
+        try {
+            entry.result = entry.method === 'harmonic'
+                ? TunerEngine.analyzeHarmonic(entry.samples, entry.fs, opts)
+                : TunerEngine.analyzePeaks(entry.samples, entry.fs, { ...opts, pairPct: s.pairPct });
+            entry.error = null;
+        } catch (e) {
+            entry.result = null;
+            entry.error = e.message;
+        }
+    }
+
+    function analyzeAll() {
+        const s = settings();
+        entries.forEach((e) => analyze(e, s));
+        render();
+    }
+
+    async function addFiles(fileList) {
+        const s = settings();
+        for (const file of fileList) {
+            if (!/\.wav$/i.test(file.name)) continue;
+            const entry = { name: file.name, method: '' };
+            try {
+                const { fs, samples } = TunerEngine.readWav(await file.arrayBuffer());
+                Object.assign(entry, { fs, samples });
+                analyze(entry, s);
+            } catch (e) {
+                entry.error = e.message;
+            }
+            const old = entries.findIndex((e) => e.name === entry.name);
+            if (old >= 0) entries.splice(old, 1, entry); else entries.push(entry);
+            if (!current || current.name === entry.name) current = entry;
+        }
+        entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        specView = null;
+        render();
+    }
+
+    // ------------------------------------------------------------- results
+
+    const argMax = (a) => a.reduce((jBest, v, j) => (v > a[jBest] ? j : jBest), 0);
+    const pairMean = (r, pair) => 0.5 * (r.peaks[pair[0]][0] + r.peaks[pair[1]][0]);
+
+    // The one number shown in the results table
+    function headline(r) {
+        if (r.method === 'harmonic') return { label: 'f0', f: r.f0 };
+        const j = argMax(r.peaks.map((p) => p[1]));
+        const pair = r.pairs.find((p) => p.includes(j));
+        return pair ? { label: 'strongest pair mean', f: pairMean(r, pair) } : { label: 'strongest', f: r.peaks[j][0] };
+    }
+
+    function renderTable() {
+        const s = settings();
+        const tbody = $('fileTable').querySelector('tbody');
+        tbody.innerHTML = '';
+        for (const entry of entries) {
+            const tr = document.createElement('tr');
+            if (entry === current) tr.className = 'selected';
+            const cell = (text, cls) => {
+                const td = document.createElement('td');
+                td.textContent = text;
+                if (cls) td.className = cls;
+                tr.appendChild(td);
+            };
+            cell(entry.name);
+            if (entry.result) {
+                const h = headline(entry.result);
+                const { name, cents } = TunerEngine.noteAndCents(h.f, s.a4);
+                cell(h.label);
+                cell(h.f.toFixed(entry.result.method === 'harmonic' ? 3 : 2), 'num');
+                cell(name);
+                cell(signed(cents, 1), 'num');
+            } else {
+                const td = document.createElement('td');
+                td.colSpan = 4;
+                td.className = 'err';
+                td.textContent = entry.error;
+                tr.appendChild(td);
+            }
+            tr.addEventListener('click', () => select(entry));
+            tbody.appendChild(tr);
+        }
+        $('tableNote').textContent = entries.length
+            ? `${entries.length} recording${entries.length > 1 ? 's' : ''}. Click a row for its plots and report.`
+            : 'No recordings loaded.';
+        $('csvButton').disabled = $('clearButton').disabled = entries.length === 0;
+        $('wavButton').disabled = !current?.samples;
+        tbody.querySelector('tr.selected')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function select(entry) {
+        current = entry;
+        specView = null;
+        render();
+    }
+
+    function downloadCsv() {
+        const s = settings();
+        const rows = [['file', 'method', 'result', 'frequency_hz', 'note', 'cents', 'B', 'lowest_hz', 'strongest_hz', 'error']];
+        for (const e of entries) {
+            if (!e.result) {
+                rows.push([e.name, e.method, '', '', '', '', '', '', '', e.error]);
+                continue;
+            }
+            const r = e.result;
+            const h = headline(r);
+            const { name, cents } = TunerEngine.noteAndCents(h.f, s.a4);
+            const lowest = r.method === 'harmonic' ? r.peaks[0][0] : r.fLow;
+            const strongest = r.peaks[argMax(r.peaks.map((p) => p[1]))][0];
+            rows.push([e.name, r.method, h.label, h.f.toFixed(4), name, cents.toFixed(2),
+                r.method === 'harmonic' ? r.B.toExponential(4) : '', lowest.toFixed(4), strongest.toFixed(4), '']);
+        }
+        const csv = rows.map((row) => row.map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',')).join('\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv + '\n'], { type: 'text/csv' }));
+        a.download = 'tuner_results.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+
+    // -------------------------------------------------------------- report
+    // Text layout copied from estimate_fundamental.py so the two can be compared line by line.
+
+    const padL = (v, w) => String(v).padStart(w);
+    const padR = (v, w) => String(v).padEnd(w);
+    const fixed = (v, w, d) => padL(v.toFixed(d), w);
+    const signed = (v, d, w = 0) => padL((v >= 0 ? '+' : '') + v.toFixed(d), w);
+    const expo = (v, w) => padL(v.toExponential(2).replace(/e([+-])(\d)$/, 'e$10$2'), w);
+
+    function reportHeader(entry) {
+        const r = entry.result;
+        return `${entry.name}: ${r.fs} Hz, onset ${(r.onset / r.fs).toFixed(3)} s, ` +
+            `analyzing ${(r.i0 / r.fs).toFixed(3)}–${(r.i1 / r.fs).toFixed(3)} s`;
+    }
+
+    function noteLine(label, f, a4, digits = 2) {
+        const { name, cents } = TunerEngine.noteAndCents(f, a4);
+        return `${padR(label + ':', 21)} ${fixed(f, 9, digits)} Hz  =  ${name} ${signed(cents, 1)} cents (A4 = ${a4} Hz)`;
+    }
+
+    function reportPeaks(entry, s) {
+        const r = entry.result;
+        const dbMax = Math.max(...r.peaks.map((p) => p[1]));
+        const pairOf = new Map();
+        r.pairs.forEach((pair, k) => pair.forEach((j) => pairOf.set(j, k)));
+        const extras = new Set(r.extras);
+
+        const lines = [reportHeader(entry), '', `${padL('Freq (Hz)', 11)} ${padL('dB', 6)} ${padL('ratio', 7)}  ${padR('note', 5)} ${padL('cents', 6)}`];
+        r.peaks.forEach(([f, d], j) => {
+            const { name, cents } = TunerEngine.noteAndCents(f, s.a4);
+            let mark = pairOf.has(j) ? `  pair ${pairOf.get(j) + 1}` : '';
+            if (extras.has(j)) mark += '  (weak extra, not averaged)';
+            if (f === r.fStrong) mark += '  <- strongest';
+            lines.push(`${fixed(f, 11, 2)} ${fixed(d - dbMax, 6, 1)} ${fixed(f / r.fLow, 7, 3)}  ${padR(name, 5)} ${signed(cents, 1, 6)}${mark}`);
+        });
+
+        if (r.pairs.length) {
+            lines.push('', `Split mode pairs (peaks within ${s.pairPct}%):`,
+                `${padL('pair', 6)} ${padL('mean (Hz)', 11)} ${padL('beat (Hz)', 10)} ${padL('split (cents)', 14)}  ${padR('note', 5)} ${padL('cents', 6)}`);
+            r.pairs.forEach((pair, k) => {
+                const [fa, fb] = [r.peaks[pair[0]][0], r.peaks[pair[1]][0]];
+                const fm = 0.5 * (fa + fb);
+                const { name, cents } = TunerEngine.noteAndCents(fm, s.a4);
+                lines.push(`${padL(k + 1, 6)} ${fixed(fm, 11, 2)} ${fixed(fb - fa, 10, 2)} ${fixed(1200 * Math.log2(fb / fa), 14, 1)}  ${padR(name, 5)} ${signed(cents, 1, 6)}`);
+            });
+        }
+
+        lines.push('', noteLine('Lowest', r.fLow, s.a4));
+        if (pairOf.has(0)) lines.push(noteLine('Lowest pair mean', pairMean(r, r.pairs[pairOf.get(0)]), s.a4));
+        lines.push(noteLine('Strongest', r.fStrong, s.a4));
+        const jStrong = argMax(r.peaks.map((p) => p[1]));
+        if (pairOf.has(jStrong) && pairOf.get(jStrong) !== pairOf.get(0)) {
+            lines.push(noteLine('Strongest pair mean', pairMean(r, r.pairs[pairOf.get(jStrong)]), s.a4));
+        }
+        return lines.join('\n');
+    }
+
+    function reportHarmonic(entry, s) {
+        const r = entry.result;
+        const dbMax = Math.max(...r.peaks.map((p) => p[1]));
+        const jStrong = argMax(r.peaks.map((p) => p[1]));
+        const model = (n) => n * r.f0 * Math.sqrt(1 + r.B * n * n);
+
+        const lines = [reportHeader(entry), '', `Harmonic series (${r.series.length} harmonics, fit RMS ${r.rmsCents.toFixed(2)} cents):`,
+            `${padL('n', 4)} ${padL('Freq (Hz)', 11)} ${padL('model', 10)} ${padL('dev', 6)} ${padL('dB', 6)}`];
+        const used = new Set();
+        for (const [n, j] of r.series) {
+            used.add(j);
+            const [f, d] = r.peaks[j];
+            const fm = model(n);
+            lines.push(`${padL(n, 4)} ${fixed(f, 11, 2)} ${fixed(fm, 10, 2)} ${signed(1200 * Math.log2(f / fm), 1, 6)} ${fixed(d - dbMax, 6, 1)}${j === jStrong ? '  <- strongest' : ''}`);
+        }
+        const others = r.peaks.map((p, j) => j).filter((j) => !used.has(j));
+        if (others.length) {
+            lines.push('', 'Peaks not in this series (e.g. other strings ringing in sympathy):');
+            for (const j of others) {
+                const [f, d] = r.peaks[j];
+                const { name, cents } = TunerEngine.noteAndCents(f, s.a4);
+                lines.push(`     ${fixed(f, 11, 2)} ${padR(name, 5)} ${signed(cents, 1, 6)}  ${fixed(d - dbMax, 6, 1)} dB`);
+            }
+        }
+
+        const { name, cents } = TunerEngine.noteAndCents(r.f0, s.a4);
+        const h10 = 600 * Math.log2(1 + r.B * 100);
+        lines.push('', `Fundamental f0:      ${fixed(r.f0, 9, 3)} Hz  =  ${name} ${signed(cents, 1)} cents (A4 = ${s.a4} Hz)`,
+            `Stiffness B:         ${expo(r.B, 9)}      (upper harmonics run ${r.B >= 0 ? 'sharp' : 'flat'}; harmonic 10 by ${signed(h10, 1)} cents)`);
+        const nStrong = r.series.find(([, j]) => j === jStrong)?.[0];
+        const strongNote = TunerEngine.noteAndCents(r.peaks[jStrong][0], s.a4).name;
+        if (nStrong > 1) {
+            lines.push(`Note: the strongest peak is harmonic ${nStrong} (${r.peaks[jStrong][0].toFixed(2)} Hz = ${strongNote}); ` +
+                `a tuner that picks the strongest peak would read ${strongNote}.`);
+        } else if (nStrong === undefined) {
+            lines.push(`Note: the strongest peak (${r.peaks[jStrong][0].toFixed(2)} Hz = ${strongNote}) is not part of this series.`);
+        }
+        return lines.join('\n');
+    }
+
+    function renderReport() {
+        const s = settings();
+        let text = '';
+        if (current?.result) text = current.result.method === 'harmonic' ? reportHarmonic(current, s) : reportPeaks(current, s);
+        else if (current) text = `${current.name}: ${current.error}`;
+        $('report').textContent = text;
+        $('copyButton').disabled = !text;
+    }
+
+    // ------------------------------------------------------------ canvases
+
+    const canvases = {
+        wave: { el: $('waveCanvas'), cssH: 150 },
+        spec: { el: $('specCanvas'), cssH: 340 },
+    };
+
+    function resize() {
+        const dpr = window.devicePixelRatio || 1;
+        for (const c of Object.values(canvases)) {
+            c.cssW = c.el.parentElement.clientWidth - 32; // panel padding; the panels are always visible
+            c.el.width = Math.round(c.cssW * dpr);
+            c.el.height = Math.round(c.cssH * dpr);
+            c.el.style.width = c.cssW + 'px';
+            c.el.style.height = c.cssH + 'px';
+            c.ctx = c.el.getContext('2d');
+            c.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        drawWave();
+        drawSpectrum();
+    }
+
+    // A round axis step giving roughly `count` ticks over `span`
+    function niceStep(span, count) {
+        const raw = span / count;
+        const p = 10 ** Math.floor(Math.log10(raw));
+        return [1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw);
+    }
+
+    function message(ctx, w, h, text) {
+        ctx.fillStyle = C.muted;
+        ctx.font = FONT;
+        ctx.textAlign = 'center';
+        ctx.fillText(text, w / 2, h / 2);
+        ctx.textAlign = 'left';
+    }
+
+    function drawWave() {
+        const { ctx, cssW: W, cssH: H } = canvases.wave;
+        if (!ctx) return;
+        ctx.clearRect(0, 0, W, H);
+        if (!current?.samples) {
+            message(ctx, W, H, current ? current.error : 'Load a WAV file');
+            return;
+        }
+        const x = current.samples;
+        const n = x.length;
+        const fs = current.fs;
+        const plotH = H - 22;
+        const mid = plotH / 2;
+        let peak = 0;
+        for (const v of x) peak = Math.max(peak, Math.abs(v));
+        const scale = peak > 0 ? (plotH / 2 - 4) / peak : 1;
+        const X = (i) => (i / n) * W;
+
+        const r = current.result;
+        if (r) {
+            ctx.fillStyle = 'rgba(68, 170, 255, 0.18)';
+            ctx.fillRect(X(r.i0), 0, X(r.i1) - X(r.i0), plotH);
+        }
+
+        // Min and max of the samples under each pixel column
+        ctx.strokeStyle = C.accent;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let px = 0; px < W; px++) {
+            const a = Math.floor((px / W) * n);
+            const b = Math.max(a + 1, Math.floor(((px + 1) / W) * n));
+            let lo = Infinity, hi = -Infinity;
+            for (let i = a; i < b && i < n; i++) {
+                lo = Math.min(lo, x[i]);
+                hi = Math.max(hi, x[i]);
+            }
+            ctx.moveTo(px + 0.5, mid - hi * scale);
+            ctx.lineTo(px + 0.5, mid - lo * scale + 0.5);
+        }
+        ctx.stroke();
+
+        if (r) {
+            ctx.strokeStyle = C.green;
+            ctx.beginPath();
+            ctx.moveTo(X(r.onset) + 0.5, 0);
+            ctx.lineTo(X(r.onset) + 0.5, plotH);
+            ctx.stroke();
+        }
+
+        // Time axis
+        const dur = n / fs;
+        const step = niceStep(dur, 8);
+        ctx.fillStyle = C.text;
+        ctx.strokeStyle = C.axis;
+        ctx.font = FONT;
+        ctx.textAlign = 'center';
+        for (let t = 0; t <= dur + 1e-9; t += step) {
+            const px = (t / dur) * W;
+            ctx.beginPath();
+            ctx.moveTo(px, plotH);
+            ctx.lineTo(px, plotH + 4);
+            ctx.stroke();
+            ctx.fillText(`${+t.toFixed(3)} s`, Math.min(Math.max(px, 18), W - 18), H - 4);
+        }
+        ctx.textAlign = 'left';
+    }
+
+    // Spectrum plot geometry, shared with the mouse handlers
+    const geo = { left: 46, right: 10, top: 10, bottom: 26, v0: 0, v1: 1 };
+    let hover = null;     // { px, py } mouse position in the spectrum canvas
+    let dragFrom = null;  // px where a zoom drag started
+
+    function defaultView(r) {
+        const { freqs } = r.spectrum;
+        const fTop = Math.max(...r.peaks.map((p) => p[0]));
+        return [freqs[0], Math.min(freqs[freqs.length - 1], fTop * 1.15 + 50)];
+    }
+
+    function drawSpectrum() {
+        const { ctx, cssW: W, cssH: H } = canvases.spec;
+        if (!ctx) return;
+        ctx.clearRect(0, 0, W, H);
+        const r = current?.result;
+        if (!r) {
+            message(ctx, W, H, current ? current.error : 'Load a WAV file');
+            return;
+        }
+        const s = settings();
+        const { freqs, mag, df, floorHalf, magMax } = r.spectrum;
+        const dbMax = Math.max(...r.peaks.map((p) => p[1]));
+        const [v0, v1] = specView ?? defaultView(r);
+        Object.assign(geo, { v0, v1 });
+        const { left, right, top, bottom } = geo;
+        const pw = W - left - right;
+        const ph = H - top - bottom;
+        const yTop = 5, yBot = -(s.rangeDb + 15);
+        const X = (f) => left + ((f - v0) / (v1 - v0)) * pw;
+        const Y = (db) => top + ((yTop - db) / (yTop - yBot)) * ph;
+
+        // Grid and axes
+        ctx.font = FONT;
+        ctx.lineWidth = 1;
+        ctx.fillStyle = C.text;
+        ctx.strokeStyle = C.grid;
+        ctx.textAlign = 'right';
+        for (let db = 0; db >= yBot; db -= 10) {
+            ctx.beginPath();
+            ctx.moveTo(left, Y(db) + 0.5);
+            ctx.lineTo(left + pw, Y(db) + 0.5);
+            ctx.stroke();
+            ctx.fillText(String(db), left - 6, Y(db) + 4);
+        }
+        ctx.textAlign = 'center';
+        const fStep = niceStep(v1 - v0, 8);
+        for (let f = Math.ceil(v0 / fStep) * fStep; f <= v1; f += fStep) {
+            ctx.beginPath();
+            ctx.moveTo(X(f) + 0.5, top);
+            ctx.lineTo(X(f) + 0.5, top + ph);
+            ctx.stroke();
+            ctx.fillText(`${+f.toFixed(2)}`, X(f), H - 8);
+        }
+        ctx.textAlign = 'left';
+        ctx.fillText('Hz', 4, H - 8);
+        ctx.fillText('dB', 4, top + 10);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left, top, pw, ph);
+        ctx.clip();
+
+        // Spectrum: the largest value under each pixel column, or a line
+        // through the bins when zoomed in further than one bin per pixel
+        const b0 = Math.max(0, Math.floor((v0 - freqs[0]) / df));
+        const b1 = Math.min(mag.length - 1, Math.ceil((v1 - freqs[0]) / df));
+        ctx.strokeStyle = C.accent;
+        ctx.beginPath();
+        if (b1 - b0 > 2 * pw) {
+            let b = b0;
+            for (let px = 0; px < pw; px++) {
+                const fEnd = v0 + ((px + 1) / pw) * (v1 - v0);
+                let m = -Infinity;
+                for (; b <= b1 && freqs[b] < fEnd; b++) m = Math.max(m, mag[b]);
+                if (m > -Infinity) ctx.lineTo(left + px + 0.5, Y(m - dbMax));
+            }
+        } else {
+            for (let b = b0; b <= b1; b++) ctx.lineTo(X(freqs[b]), Y(mag[b] - dbMax));
+        }
+        ctx.stroke();
+
+        // Peak threshold: local noise floor + SNR, or strongest - range,
+        // whichever is higher (sampled; the median is costly per bin)
+        ctx.strokeStyle = C.muted;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        const tStep = Math.max(1, Math.floor((b1 - b0) / 300));
+        for (let b = b0; b <= b1; b += tStep) {
+            const thr = Math.max(TunerEngine.medianAround(mag, b, floorHalf) + s.snrDb, magMax - s.rangeDb);
+            ctx.lineTo(X(freqs[b]), Y(thr - dbMax));
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Peak markers and labels
+        const jStrong = argMax(r.peaks.map((p) => p[1]));
+        const style = r.peaks.map(() => ({ color: C.accent, label: '' }));
+        if (r.method === 'harmonic') {
+            r.peaks.forEach((p, j) => { style[j].color = C.muted; });
+            for (const [n, j] of r.series) Object.assign(style[j], { color: C.green, label: String(n) });
+        } else {
+            r.pairs.forEach((pair, k) => pair.forEach((j, i) => Object.assign(style[j], { color: C.orange, label: i === 0 ? `pair ${k + 1}` : '' })));
+            for (const j of r.extras) style[j].color = C.muted;
+        }
+        ctx.textAlign = 'center';
+        r.peaks.forEach(([f, d], j) => {
+            if (f < v0 || f > v1) return;
+            const px = X(f), py = Y(d - dbMax);
+            ctx.fillStyle = style[j].color;
+            ctx.beginPath();
+            ctx.arc(px, py, j === jStrong ? 5 : 3.5, 0, 2 * Math.PI);
+            ctx.fill();
+            if (style[j].label) ctx.fillText(style[j].label, px, Math.max(top + 12, py - 9));
+        });
+        ctx.textAlign = 'left';
+
+        // Zoom selection
+        if (dragFrom !== null && hover) {
+            ctx.fillStyle = 'rgba(68, 170, 255, 0.15)';
+            ctx.fillRect(Math.min(dragFrom, hover.px), top, Math.abs(hover.px - dragFrom), ph);
+        }
+        ctx.restore();
+
+        // Readout at the mouse position
+        if (hover && hover.px >= left && hover.px <= left + pw) {
+            const f = v0 + ((hover.px - left) / pw) * (v1 - v0);
+            const b = Math.min(mag.length - 1, Math.max(0, Math.round((f - freqs[0]) / df)));
+            const { name, cents } = TunerEngine.noteAndCents(f, s.a4);
+            const text = `${f.toFixed(2)} Hz  ${(mag[b] - dbMax).toFixed(1)} dB  ${name} ${signed(cents, 0)}`;
+            ctx.fillStyle = C.text;
+            ctx.textAlign = 'right';
+            ctx.fillText(text, left + pw - 6, top + 14);
+            ctx.textAlign = 'left';
+            ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+            ctx.beginPath();
+            ctx.moveTo(hover.px + 0.5, top);
+            ctx.lineTo(hover.px + 0.5, top + ph);
+            ctx.stroke();
+        }
+    }
+
+    function render() {
+        renderTable();
+        renderReport();
+        drawWave();
+        drawSpectrum();
+    }
+
+    // -------------------------------------------------------- live capture
+    //
+    // An AudioWorklet runs on the browser's audio thread and is handed every
+    // block of 128 samples, in order, with no gaps. This one averages the
+    // channels to mono and posts the samples to the page in batches of 1024.
+    // Its code is kept here as a string and loaded from a Blob, so the page
+    // stays a single file.
+    const CAPTURE_WORKLET = `
+class CaptureProcessor extends AudioWorkletProcessor {
+    constructor() {
+        super();
+        this.batch = new Float32Array(1024);
+        this.n = 0;
+    }
+    process(inputs) {
+        const channels = inputs[0];
+        if (channels && channels.length) {
+            const len = channels[0].length;
+            for (let i = 0; i < len; i++) {
+                let sum = 0;
+                for (const ch of channels) sum += ch[i];
+                this.batch[this.n++] = sum / channels.length;
+                if (this.n === this.batch.length) {
+                    this.port.postMessage(this.batch, [this.batch.buffer]);
+                    this.batch = new Float32Array(1024);
+                    this.n = 0;
+                }
+            }
+        }
+        return true;
+    }
+}
+registerProcessor('capture-processor', CaptureProcessor);
+`;
+
+    const MIC_CONSTRAINTS = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+    const RING_SECONDS = 30;       // rolling recording kept in memory
+    const PRE_ROLL = 0.3;          // seconds kept before the detected note
+    const TRIGGER_RATIO = 4;       // note = block RMS 4x (12 dB) above background...
+    const TRIGGER_MIN_RMS = 0.001; // ...and above -60 dBFS
+    const WAIT_SECONDS = 10;       // give up if no note arrives
+
+    const live = {
+        state: 'off',   // off | idle | armed | recording
+        ctx: null, stream: null, node: null,
+        fs: 0, ring: null, written: 0, // ring buffer; written = total samples received
+        levels: [],     // RMS of recent 1024-sample batches
+        background: 0, armedAt: 0, trigger: 0, captureEnd: 0, count: 0,
+    };
+
+    const dbfs = (rms) => (rms > 0 ? 20 * Math.log10(rms) : -Infinity);
+    const fmtDb = (rms) => (rms > 0 ? `${dbfs(rms).toFixed(1)} dBFS` : '−∞ dBFS');
+
+    function liveStatus(text) {
+        $('liveStatus').textContent = text;
+    }
+
+    function median(values) {
+        const v = [...values].sort((a, b) => a - b);
+        return v.length ? v[Math.floor(v.length / 2)] : 0;
+    }
+
+    // Load the worklet code from a Blob URL. A page opened as a local file
+    // (file://) has no web origin, and Chrome refuses Blob URLs there; a data:
+    // URL works in that case.
+    async function loadCaptureWorklet(ctx) {
+        const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: 'application/javascript' }));
+        try {
+            await ctx.audioWorklet.addModule(url);
+        } catch (blobError) {
+            await ctx.audioWorklet.addModule('data:application/javascript;charset=utf-8,' + encodeURIComponent(CAPTURE_WORKLET));
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    async function startMic() {
+        $('micButton').disabled = true;
+        try {
+            live.stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+            live.ctx = new AudioContext();
+            await loadCaptureWorklet(live.ctx);
+            const source = live.ctx.createMediaStreamSource(live.stream);
+            live.node = new AudioWorkletNode(live.ctx, 'capture-processor', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+            // A silent connection to the speakers keeps the worklet running in every browser
+            const mute = live.ctx.createGain();
+            mute.gain.value = 0;
+            source.connect(live.node).connect(mute).connect(live.ctx.destination);
+            live.fs = live.ctx.sampleRate;
+            live.ring = new Float32Array(Math.round(RING_SECONDS * live.fs));
+            live.written = 0;
+            live.levels = [];
+            live.node.port.onmessage = (e) => onBatch(e.data);
+            await live.ctx.resume();
+
+            const st = live.stream.getAudioTracks()[0].getSettings();
+            const flag = (name, v) => `${name} ${v === undefined ? 'not reported' : v ? 'ON' : 'off'}`;
+            $('micInfo').textContent = `Audio at ${live.fs} Hz (microphone reports ${st.sampleRate ?? 'no rate'}). ` +
+                [flag('echo cancellation', st.echoCancellation), flag('noise suppression', st.noiseSuppression),
+                    flag('auto gain', st.autoGainControl)].join(', ') + '.';
+            live.state = 'idle';
+            $('micButton').textContent = 'Stop microphone';
+            $('measureButton').disabled = false;
+            liveStatus('Press Measure, then play one note.');
+        } catch (e) {
+            stopMic();
+            liveStatus(`Could not start the microphone: ${e.message}`);
+        }
+        $('micButton').disabled = false;
+    }
+
+    function stopMic() {
+        live.stream?.getTracks().forEach((t) => t.stop());
+        live.ctx?.close();
+        Object.assign(live, { state: 'off', ctx: null, stream: null, node: null });
+        $('micButton').textContent = 'Start microphone';
+        $('measureButton').disabled = true;
+        $('measureButton').textContent = 'Measure';
+        $('levelBar').style.width = '0';
+        $('levelText').textContent = 'Microphone off.';
+        $('micInfo').textContent = '';
+    }
+
+    // Called for every batch of samples from the worklet
+    function onBatch(batch) {
+        const ring = live.ring;
+        for (let i = 0; i < batch.length; i++) ring[(live.written + i) % ring.length] = batch[i];
+        live.written += batch.length;
+
+        let sum = 0;
+        for (const v of batch) sum += v * v;
+        const rms = Math.sqrt(sum / batch.length);
+        live.levels.push(rms);
+        if (live.levels.length > Math.ceil((2 * live.fs) / batch.length)) live.levels.shift(); // keep ~2 s
+
+        const db = dbfs(rms);
+        $('levelBar').style.width = `${Math.max(0, Math.min(100, ((db + 90) / 90) * 100))}%`;
+        $('levelText').textContent = `Input ${fmtDb(rms)}` + (live.state !== 'idle' ? `  (background ${fmtDb(live.background)})` : '');
+
+        if (live.state === 'armed') {
+            if (rms > Math.max(TRIGGER_RATIO * live.background, TRIGGER_MIN_RMS)) {
+                const s = settings();
+                live.state = 'recording';
+                live.trigger = live.written - batch.length;
+                live.captureEnd = live.trigger + Math.round((s.tStart + s.tLen + 0.5) * live.fs);
+                liveStatus(`Recording ${((live.captureEnd - live.trigger) / live.fs + PRE_ROLL).toFixed(1)} s…`);
+            } else if (live.written - live.armedAt > WAIT_SECONDS * live.fs) {
+                endMeasure(`No note heard in ${WAIT_SECONDS} s. Press Measure before playing; the room must be quieter than the note.`);
+            }
+        } else if (live.state === 'recording' && live.written >= live.captureEnd) {
+            finishCapture();
+        }
+    }
+
+    function measure() {
+        if (live.state === 'armed' || live.state === 'recording') {
+            endMeasure('Measurement cancelled.');
+            return;
+        }
+        // Background: median level over the last second
+        const perSecond = Math.ceil(live.fs / 1024);
+        live.background = median(live.levels.slice(-perSecond));
+        live.armedAt = live.written;
+        live.state = 'armed';
+        $('measureButton').textContent = 'Cancel';
+        liveStatus(`Listening for a note (needs ${fmtDb(Math.max(TRIGGER_RATIO * live.background, TRIGGER_MIN_RMS))})…`);
+    }
+
+    function endMeasure(text) {
+        live.state = 'idle';
+        $('measureButton').textContent = 'Measure';
+        liveStatus(text);
+    }
+
+    function finishCapture() {
+        const ring = live.ring;
+        const start = Math.max(live.trigger - Math.round(PRE_ROLL * live.fs), live.written - ring.length);
+        const samples = new Float64Array(live.captureEnd - start);
+        for (let i = 0; i < samples.length; i++) samples[i] = ring[(start + i) % ring.length];
+
+        live.count++;
+        const sound = $('liveSound').value;
+        const entry = { name: `${sound}_live${String(live.count).padStart(2, '0')}.wav`, fs: live.fs, samples, method: '' };
+        analyze(entry, settings());
+        entries.push(entry);
+        current = entry;
+        specView = null;
+        render();
+        endMeasure(entry.result
+            ? `Captured ${entry.name}. Press Measure for another note.`
+            : `Captured ${entry.name}, but the analysis failed: ${entry.error}`);
+    }
+
+    function saveWav() {
+        if (!current?.samples) return;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([TunerEngine.writeWav(current.samples, current.fs)], { type: 'audio/wav' }));
+        a.download = /\.wav$/i.test(current.name) ? current.name : `${current.name}.wav`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+
+    // -------------------------------------------------------------- events
+
+    $('micButton').addEventListener('click', () => (live.state === 'off' ? startMic() : stopMic()));
+    $('measureButton').addEventListener('click', measure);
+    $('wavButton').addEventListener('click', saveWav);
+
+    $('fileInput').addEventListener('change', (e) => {
+        addFiles(e.target.files);
+        e.target.value = ''; // allow reloading the same file after editing it
+    });
+    document.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        document.body.classList.add('dragging');
+    });
+    document.addEventListener('dragleave', (e) => {
+        if (e.relatedTarget === null) document.body.classList.remove('dragging');
+    });
+    document.addEventListener('drop', (e) => {
+        e.preventDefault();
+        document.body.classList.remove('dragging');
+        addFiles(e.dataTransfer.files);
+    });
+
+    for (const id of ['method', 'tStart', 'tLen', 'fMin', 'fMax', 'snrDb', 'rangeDb', 'pairPct']) {
+        $(id).addEventListener('change', () => {
+            specView = null;
+            analyzeAll();
+        });
+    }
+    $('a4').addEventListener('change', render);
+
+    $('csvButton').addEventListener('click', downloadCsv);
+    $('clearButton').addEventListener('click', () => {
+        entries.length = 0;
+        current = null;
+        render();
+    });
+    $('copyButton').addEventListener('click', () => navigator.clipboard.writeText($('report').textContent));
+
+    document.addEventListener('keydown', (e) => {
+        if (!entries.length || e.target.matches('input, select, textarea')) return;
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        const i = entries.indexOf(current) + (e.key === 'ArrowDown' ? 1 : -1);
+        select(entries[Math.max(0, Math.min(entries.length - 1, i))]);
+    });
+
+    const spec = canvases.spec.el;
+    const mousePos = (e) => {
+        const rect = spec.getBoundingClientRect();
+        return { px: e.clientX - rect.left, py: e.clientY - rect.top };
+    };
+    spec.addEventListener('mousedown', (e) => {
+        dragFrom = mousePos(e).px;
+    });
+    spec.addEventListener('mousemove', (e) => {
+        hover = mousePos(e);
+        drawSpectrum();
+    });
+    window.addEventListener('mouseup', (e) => {
+        if (dragFrom === null) return;
+        const px = mousePos(e).px;
+        const pw = canvases.spec.cssW - geo.left - geo.right;
+        const toF = (p) => geo.v0 + ((Math.min(Math.max(p, geo.left), geo.left + pw) - geo.left) / pw) * (geo.v1 - geo.v0);
+        if (Math.abs(px - dragFrom) > 5 && current?.result) {
+            specView = [toF(Math.min(px, dragFrom)), toF(Math.max(px, dragFrom))];
+        }
+        dragFrom = null;
+        drawSpectrum();
+    });
+    spec.addEventListener('mouseleave', () => {
+        hover = null;
+        drawSpectrum();
+    });
+    spec.addEventListener('dblclick', () => {
+        specView = null;
+        drawSpectrum();
+    });
+
+    window.addEventListener('resize', resize);
+    resize();
+    render();
+})();
+    </script>
+</body>
+</html>
