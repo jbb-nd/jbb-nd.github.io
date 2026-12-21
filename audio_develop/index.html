@@ -24,6 +24,7 @@
         #fileTable tbody tr.selected td { background: #1d3550; }
         #fileTable td.num { text-align: right; font-variant-numeric: tabular-nums; }
         #fileTable td.err { color: #f88; white-space: normal; }
+        #fileTable .warn { color: #fa4; }
         .table-wrap { max-height: 360px; overflow-y: auto; }
         #report { font-size: 0.85rem; color: #ececec; background: #000; padding: 12px; border-radius: 4px; min-height: 4em; margin: 0; white-space: pre; overflow-x: auto; }
         .drop-hint { color: #889; font-size: 0.82rem; }
@@ -51,23 +52,28 @@
                 <div class="mt-3">
                     <label for="method">Method</label>
                     <select id="method" class="form-select form-select-sm">
-                        <option value="auto">Auto, by file name (acoustic_, electric_, bass_, string_, whistle_, voice_ = harmonic)</option>
-                        <option value="peaks">Peaks and split pairs (chimes, bars)</option>
-                        <option value="harmonic">Harmonic series (strings, whistle, voice)</option>
+                        <option value="auto">Auto: chosen from the sound (classifier)</option>
+                        <option value="byname">By file name (acoustic_, electric_, bass_, string_, whistle_, voice_, wind_ = harmonic)</option>
+                        <option value="peaks">Chime: peaks and split pairs (chimes, bars)</option>
+                        <option value="harmonic">Harmonic series (strings, whistle, voice, wind)</option>
                     </select>
                 </div>
 
                 <div class="settings-grid mt-3">
                     <div><label for="tStart">Start (s after onset)</label><input type="number" id="tStart" class="form-control form-control-sm" value="0.15" step="0.05" min="0"></div>
                     <div><label for="tLen">Length (s)</label><input type="number" id="tLen" class="form-control form-control-sm" value="1" step="0.1" min="0.2"></div>
-                    <div><label for="fMin">Min Hz</label><input type="number" id="fMin" class="form-control form-control-sm" placeholder="70 / 30" step="10" min="0"></div>
+                    <div><label for="span">Span (s)</label><input type="number" id="span" class="form-control form-control-sm" value="2" step="0.25" min="0"></div>
+                    <div><label for="fMin">Min Hz</label><input type="number" id="fMin" class="form-control form-control-sm" placeholder="600 / 30" step="10" min="0"></div>
                     <div><label for="fMax">Max Hz</label><input type="number" id="fMax" class="form-control form-control-sm" value="8000" step="100"></div>
                     <div><label for="snrDb">SNR (dB)</label><input type="number" id="snrDb" class="form-control form-control-sm" value="20" step="1"></div>
                     <div><label for="rangeDb">Range (dB)</label><input type="number" id="rangeDb" class="form-control form-control-sm" value="60" step="5"></div>
                     <div><label for="pairPct">Pair (%)</label><input type="number" id="pairPct" class="form-control form-control-sm" value="5" step="0.5" min="0"></div>
                     <div><label for="a4">A4 (Hz)</label><input type="number" id="a4" class="form-control form-control-sm" value="440" step="0.1"></div>
                 </div>
-                <div class="drop-hint mt-1">Empty Min Hz means the method's default: 70 Hz for peaks (above mains hum), 30 Hz for harmonic (bass).</div>
+                <div class="drop-hint mt-1">Empty Min Hz means the method's default: 600 Hz for chimes (below the lowest chime; removes hum and room noise), 30 Hz for harmonic (bass).
+                    Auto always classifies over the full band (from 30 Hz).
+                    Span (harmonic method only): windows of the given Length every 0.25 s across this many seconds, stopping
+                    early once the sound is 6 dB quieter than at the start; the reading is their median. Span = Length for one window.</div>
             </div>
 
             <div class="panel">
@@ -75,10 +81,12 @@
                 <div class="d-flex gap-2 align-items-center flex-wrap">
                     <button id="micButton" class="btn btn-sm btn-outline-primary">Start microphone</button>
                     <select id="liveSound" class="form-select form-select-sm" style="width: auto;" aria-label="Sound to capture">
-                        <option value="chime">Chime or bar (peaks)</option>
-                        <option value="string">Guitar or bass (harmonic)</option>
-                        <option value="whistle">Whistle (harmonic)</option>
-                        <option value="voice">Voice (harmonic)</option>
+                        <option value="">Unlabeled</option>
+                        <option value="chime">Chime or bar</option>
+                        <option value="string">Guitar or bass</option>
+                        <option value="whistle">Whistle</option>
+                        <option value="voice">Voice</option>
+                        <option value="wind">Wind or brass</option>
                     </select>
                     <button id="measureButton" class="btn btn-sm btn-primary" disabled>Measure</button>
                 </div>
@@ -87,9 +95,11 @@
                 <div id="liveStatus" class="mt-1">Start the microphone, press Measure, then play one note.</div>
                 <div id="micInfo" class="drop-hint mt-1"></div>
                 <div class="drop-hint mt-1">
+                    The label only names the capture (e.g. <code>whistle_live01.wav</code>); the Method above chooses the analysis,
+                    and with Auto a ≠ mark in Results flags a label the classifier disagrees with.
                     Measure waits for a level about 12 dB above the background, then records from 0.3 s before the note
-                    to Start + Length + 0.5 s after it, using the settings above. Suggested Start / Length: chime 0.15 / 1;
-                    guitar or bass 0.75 / 1.5 (skips the glide after the pluck); whistle or voice 0.5 / 2.
+                    to Start + Span (or Length, if longer) + 0.5 s after it, using the settings above. Suggested Start / Length / Span:
+                    chime 0.15 / 1 / (not used); guitar or bass 0.75 / 1.5 / 2 (skips the glide after the pluck); whistle or voice 0.5 / 1 / 2.
                 </div>
             </div>
 
@@ -104,7 +114,7 @@
                 </div>
                 <div class="table-wrap">
                     <table class="table table-sm table-dark" id="fileTable">
-                        <thead><tr><th>File</th><th>Result</th><th class="text-end">Hz</th><th>Note</th><th class="text-end">Cents</th></tr></thead>
+                        <thead><tr><th>File</th><th>Method</th><th>Result</th><th class="text-end">Hz</th><th>Note</th><th class="text-end">Cents</th></tr></thead>
                         <tbody></tbody>
                     </table>
                 </div>
@@ -145,14 +155,34 @@
 // python/estimate_fundamental/estimate_fundamental.py, function for function.
 // No user-interface code here, so the same code runs in the browser and in Node.
 //
-//   readWav            WAV file bytes -> mono samples
+//   readWav            WAV file bytes -> mono samples and clipped samples
 //   findSpectralPeaks  samples -> significant spectral peaks (shared first stage)
-//   analyzePeaks       chimes and bars: peaks plus split mode pairs
-//   analyzeHarmonic    strings, whistle, voice: harmonic-series fit giving f0 and B
+//   analyzePeaks       chimes and bars: mode 1 from peaks and split mode pairs
+//   analyzeHarmonic    strings, whistle, voice, wind: harmonic-series fit giving f0 and B
+//   classify           chooses between the two from the sound
+//   analyze            runs the chosen (or automatically chosen) method
 const TunerEngine = (() => {
     'use strict';
 
     const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+    // Chime rules. Making Waves chimes sound from about C6 up and never below
+    // G5 (784 Hz), so mode 1 is always the pitch heard.
+    const CHIME_FLOOR_HZ = 600;     // peaks method ignores everything below this (hum, fans, room noise)
+    const HARMONIC_FLOOR_HZ = 30;   // low enough for bass guitar (low E 41.2 Hz, low B 30.9 Hz)
+
+    // Automatic choice of method (see classify). Both frequency limits depend
+    // on the chime range above: move them together if the range ever changes.
+    const RICH_HARMONICS = 6;       // this many harmonics or more: a harmonic sound
+    const NOT_CHIME_BELOW_HZ = 700; // a strong peak below this cannot be a chime...
+    const LOW_PEAK_DB = 20;         // ...where "strong" means within this many dB of the strongest
+    const STRIKE_DB = 7;            // a strike this far above the steady level: a chime
+    const STRIKE_SECONDS = 0.15;    // the strike is measured over this long after the onset
+    const FRAME_SECONDS = 0.02;     // level is measured in frames this long
+
+    // Several windows for harmonic sounds (see steadyWindows)
+    const WINDOW_HOP_SECONDS = 0.25; // successive windows start this far apart
+    const WINDOW_DROP_DB = 6;        // stop once a window is this much quieter than the first
 
     // Nearest equal-tempered note (e.g. "A4") and deviation in cents.
     function noteAndCents(f, a4 = 440) {
@@ -167,6 +197,8 @@ const TunerEngine = (() => {
     // integer and 32/64-bit float data; stereo is averaged to mono. The scale
     // does not matter: findSpectralPeaks normalizes. Written out by hand rather
     // than using the browser's decodeAudioData, which may resample.
+    // Returns { fs, samples, clipped }: clipped lists the samples within 0.1%
+    // of full scale in any channel (see findClipping).
     function readWav(buffer) {
         const view = new DataView(buffer);
         const tag = (o) => String.fromCharCode(view.getUint8(o), view.getUint8(o + 1), view.getUint8(o + 2), view.getUint8(o + 3));
@@ -203,24 +235,41 @@ const TunerEngine = (() => {
         const { format, channels, fs, bits } = fmt;
         const bytes = bits / 8;
         let read;
-        if (format === 1 && bits === 8) read = (o) => view.getUint8(o) - 128;
+        if (format === 1 && bits === 8) read = (o) => view.getUint8(o) - 128; // 8-bit WAV is unsigned
         else if (format === 1 && bits === 16) read = (o) => view.getInt16(o, true);
         else if (format === 1 && bits === 24) read = (o) => (view.getInt8(o + 2) << 16) | (view.getUint8(o + 1) << 8) | view.getUint8(o);
         else if (format === 1 && bits === 32) read = (o) => view.getInt32(o, true);
         else if (format === 3 && bits === 32) read = (o) => view.getFloat32(o, true);
         else if (format === 3 && bits === 64) read = (o) => view.getFloat64(o, true);
         else throw new Error(`Unsupported WAV format (code ${format}, ${bits}-bit).`);
+        const fullScale = format === 3 ? 1 : 2 ** (bits - 1);
 
         const frames = Math.floor(dataBytes / (bytes * channels));
         const samples = new Float64Array(frames);
+        const atFull = new Uint8Array(frames);
         for (let i = 0; i < frames; i++) {
             let sum = 0;
+            let peak = 0;
             for (let c = 0; c < channels; c++) {
-                sum += read(dataStart + (i * channels + c) * bytes);
+                const v = read(dataStart + (i * channels + c) * bytes);
+                sum += v;
+                peak = Math.max(peak, Math.abs(v));
             }
             samples[i] = sum / channels;
+            atFull[i] = peak >= 0.999 * fullScale ? 1 : 0;
         }
-        return { fs, samples };
+        return { fs, samples, clipped: findClipping(atFull) };
+    }
+
+    // Indices of samples at full scale (atFull[i] true), if there are at
+    // least two. A single sample touching full scale is not yet clipping. On a
+    // high note each clipped overshoot may catch only one sample, so the
+    // samples need not be neighbors. For live capture, full scale is 1:
+    // findClipping(samples.map((v) => Math.abs(v) >= 0.999)).
+    function findClipping(atFull) {
+        const idx = [];
+        for (let i = 0; i < atFull.length; i++) if (atFull[i]) idx.push(i);
+        return idx.length >= 2 ? idx : [];
     }
 
     // Encode mono samples as a 32-bit float WAV file (an ArrayBuffer). Float
@@ -248,6 +297,23 @@ const TunerEngine = (() => {
     }
 
     // ---------------------------------------------------------- signal basics
+
+    // Remove any DC offset and normalize to a peak of 1 (returns a copy).
+    function prepare(samples) {
+        const x = Float64Array.from(samples);
+        let mean = 0;
+        for (const v of x) mean += v;
+        mean /= x.length;
+        let peak = 0;
+        for (let i = 0; i < x.length; i++) {
+            x[i] -= mean;
+            peak = Math.max(peak, Math.abs(x[i]));
+        }
+        if (peak > 0) {
+            for (let i = 0; i < x.length; i++) x[i] /= peak;
+        }
+        return x;
+    }
 
     // Index of the first sample whose short-term envelope (max |x| over 5 ms
     // blocks) reaches frac of the loudest block: the start of the note.
@@ -354,19 +420,7 @@ const TunerEngine = (() => {
         snrDb = 20,     // peak must exceed the local noise floor by this much
         rangeDb = 60,   // ...and be within this many dB of the strongest
     } = {}) {
-        // Remove any DC offset and normalize
-        const x = Float64Array.from(samples);
-        let mean = 0;
-        for (const v of x) mean += v;
-        mean /= x.length;
-        let peak = 0;
-        for (let i = 0; i < x.length; i++) {
-            x[i] -= mean;
-            peak = Math.max(peak, Math.abs(x[i]));
-        }
-        if (peak > 0) {
-            for (let i = 0; i < x.length; i++) x[i] /= peak;
-        }
+        const x = prepare(samples);
 
         // Align the analysis window to the start of the note, not the recording
         const onset = findOnset(x, fs);
@@ -446,7 +500,9 @@ const TunerEngine = (() => {
 
     // ------------------------------------------------ chimes and bars: peaks
 
-    // Peaks of an inharmonic sound (chime, bar), with split mode pairs.
+    // Peaks of an inharmonic sound (chime, bar), with split mode pairs. The
+    // reading (fReading) is mode 1: the strongest peak above the floor, or the
+    // mean of its split pair if it has a partner.
     //
     // A slightly oval or seamed tube splits each bending mode into two close
     // frequencies (one per principal bending direction), heard as beats. To
@@ -457,10 +513,11 @@ const TunerEngine = (() => {
     // and are flagged but not averaged.
     //
     // Returns { fs, onset, i0, i1, peaks: [[Hz, dB]...], pairs: [[lo, hi]...]
-    // (indices into peaks), extras, fLow, fStrong }.
-    function analyzePeaks(samples, fs, { pairPct = 5, ...peakOptions } = {}) {
-        const sp = findSpectralPeaks(samples, fs, peakOptions);
+    // (indices into peaks), extras, fLow, fStrong, fReading, reading, pairPct }.
+    function analyzePeaks(samples, fs, { fMin = CHIME_FLOOR_HZ, pairPct = 5, ...peakOptions } = {}) {
+        const sp = findSpectralPeaks(samples, fs, { fMin, ...peakOptions });
         const { pkF, pkDb } = sp;
+        const jStrong = argMax(pkDb);
 
         const groups = [];
         let cur = [0];
@@ -484,12 +541,18 @@ const TunerEngine = (() => {
         }
         extras.sort((a, b) => a - b);
 
+        // Chime rule: mode 1 is the strongest peak above the floor, averaged
+        // with its split partner if it has one
+        const pair = pairs.find((p) => p.includes(jStrong));
+        const fReading = pair ? 0.5 * (pkF[pair[0]] + pkF[pair[1]]) : pkF[jStrong];
+
         return {
             method: 'peaks', fs, onset: sp.onset, i0: sp.i0, i1: sp.i1,
             peaks: Array.from(pkF, (f, i) => [f, pkDb[i]]),
             pairs, extras,
             fLow: pkF[0],
-            fStrong: pkF[argMax(pkDb)],
+            fStrong: pkF[jStrong],
+            fReading, reading: pair ? 'strongest pair mean' : 'strongest', pairPct,
             spectrum: sp.spectrum,
         };
     }
@@ -570,8 +633,8 @@ const TunerEngine = (() => {
     //    just a small fitting term near zero.
     //
     // Returns { fs, onset, i0, i1, peaks: [[Hz, dB]...], series: [[n, peak
-    // index]...], f0, B, rmsCents }.
-    function analyzeHarmonic(samples, fs, { fMin = 30, fMax = 8000, ...peakOptions } = {}) {
+    // index]...], f0 (also fReading), B, rmsCents }.
+    function analyzeHarmonic(samples, fs, { fMin = HARMONIC_FLOOR_HZ, fMax = 8000, ...peakOptions } = {}) {
         const sp = findSpectralPeaks(samples, fs, { fMin, fMax, ...peakOptions });
         const { pkF, pkDb } = sp;
         const pkW = Array.from(pkDb, (d) => 10 ** (d / 20)); // linear magnitude
@@ -605,11 +668,191 @@ const TunerEngine = (() => {
             method: 'harmonic', fs, onset: sp.onset, i0: sp.i0, i1: sp.i1,
             peaks: Array.from(pkF, (f, i) => [f, pkDb[i]]),
             series: m, f0, B, rmsCents,
+            fReading: f0, reading: 'f0',
             spectrum: sp.spectrum,
         };
     }
 
-    return { noteAndCents, readWav, writeWav, findOnset, blackmanHarris, fft, prominence, medianAround, findSpectralPeaks, analyzePeaks, matchSeries, fitStiffString, analyzeHarmonic };
+    // ------------------------------------------ choosing the method: classify
+
+    // Median, averaging the middle two of an even count (as numpy does).
+    function median(values) {
+        const v = Float64Array.from(values).sort();
+        const h = v.length >> 1;
+        return v.length % 2 ? v[h] : 0.5 * (v[h - 1] + v[h]);
+    }
+
+    // How far (dB) the loudest moment of the attack stands above the steady
+    // level. Level is mean power in FRAME_SECONDS frames. The attack is the
+    // loudest frame in the first STRIKE_SECONDS after the onset; the steady
+    // level is the median frame in the analysis window i0..i1. A struck chime
+    // starts far louder than it rings (9 dB and more in our recordings); a
+    // whistle or voice starts no louder than it continues (under 5 dB).
+    function strikeDb(samples, fs, onset, i0, i1) {
+        let mean = 0;
+        for (const v of samples) mean += v;
+        mean /= samples.length;
+        const hop = Math.trunc(FRAME_SECONDS * fs);
+        const framePowers = (a, b) => {
+            const n = Math.floor((b - a) / hop);
+            if (n <= 0) return [0];
+            const p = [];
+            for (let k = 0; k < n; k++) {
+                let sum = 0;
+                for (let i = a + k * hop; i < a + (k + 1) * hop; i++) sum += (samples[i] - mean) ** 2;
+                p.push(sum / hop);
+            }
+            return p;
+        };
+        const attack = Math.max(...framePowers(onset, Math.min(onset + Math.trunc(STRIKE_SECONDS * fs), samples.length)));
+        const steady = median(framePowers(i0, i1));
+        return 10 * Math.log10((attack + 1e-30) / (steady + 1e-30));
+    }
+
+    // Choose the method for a sound: 'peaks' (chime) or 'harmonic'.
+    //
+    // Runs the harmonic fit over the full band (down to HARMONIC_FLOOR_HZ) and
+    // applies four rules in order:
+    //   1. RICH_HARMONICS or more harmonics -> harmonic (strings, rich
+    //      whistles, voice, brass). Chimes show at most 3.
+    //   2. A peak below NOT_CHIME_BELOW_HZ within LOW_PEAK_DB of the strongest
+    //      -> harmonic. No chime sounds that low; a low whistle does.
+    //   3. A strike of STRIKE_DB or more above the steady level -> peaks (chime).
+    //   4. Otherwise -> harmonic (a pure-toned whistle, a steady test tone).
+    // Returns { classification: { choice, rule, reason, nHarmonics, strikeDb,
+    // lowPeak: [Hz, dB] or null }, harmonic }: the harmonic result can be
+    // reused if the harmonic method is chosen.
+    function classify(samples, fs, { tStart = 0.15, tLen = 1, fMax = 8000, snrDb = 20, rangeDb = 60 } = {}) {
+        const h = analyzeHarmonic(samples, fs, { tStart, tLen, fMin: HARMONIC_FLOOR_HZ, fMax, snrDb, rangeDb });
+        const nHarm = h.series.length;
+        const s = strikeDb(samples, fs, h.onset, h.i0, h.i1);
+        const dbMax = Math.max(...h.peaks.map((p) => p[1]));
+        let jLow = -1; // the strongest peak below NOT_CHIME_BELOW_HZ within LOW_PEAK_DB of the strongest
+        h.peaks.forEach(([f, d], j) => {
+            if (f < NOT_CHIME_BELOW_HZ && d - dbMax >= -LOW_PEAK_DB && (jLow < 0 || d > h.peaks[jLow][1])) jLow = j;
+        });
+        const lowPeak = jLow >= 0 ? [h.peaks[jLow][0], h.peaks[jLow][1] - dbMax] : null;
+        const plural = nHarm === 1 ? 'harmonic' : 'harmonics';
+
+        let rule, choice, reason;
+        if (nHarm >= RICH_HARMONICS) {
+            [rule, choice, reason] = [1, 'harmonic', `${nHarm} harmonics found (${RICH_HARMONICS} or more)`];
+        } else if (lowPeak) {
+            [rule, choice, reason] = [2, 'harmonic', `strong peak at ${lowPeak[0].toFixed(0)} Hz (${lowPeak[1].toFixed(1)} dB), ` +
+                `below ${NOT_CHIME_BELOW_HZ} Hz where no chime sounds`];
+        } else if (s >= STRIKE_DB) {
+            [rule, choice, reason] = [3, 'peaks', `${nHarm} ${plural} and a sharp strike (${s.toFixed(1)} dB above the steady level)`];
+        } else {
+            [rule, choice, reason] = [4, 'harmonic', `${nHarm} ${plural} and no sharp strike (${s.toFixed(1)} dB above the steady level)`];
+        }
+        return { classification: { choice, rule, reason, nHarmonics: nHarm, strikeDb: s, lowPeak }, harmonic: h };
+    }
+
+    // ------------------------------------ several windows: median and spread
+
+    // Mean power of samples i0..i1 in dB (after removing the DC offset of the
+    // whole recording).
+    function windowLevelDb(samples, i0, i1) {
+        let mean = 0;
+        for (const v of samples) mean += v;
+        mean /= samples.length;
+        let sum = 0;
+        for (let i = i0; i < i1; i++) sum += (samples[i] - mean) ** 2;
+        return 10 * Math.log10(sum / (i1 - i0) + 1e-30);
+    }
+
+    // Harmonic fits on successive windows across a held or ringing note.
+    // The first window is the analysis already done (first). Further windows
+    // of the same length start every WINDOW_HOP_SECONDS, as long as they end
+    // within span seconds of the first window's start, fit in the recording,
+    // and are no more than WINDOW_DROP_DB quieter than the first window (a
+    // quieter window means the note is ending or the player stopped). Returns
+    // [[start (s after onset), f0 (Hz), level (dB relative to the first)], ...].
+    function steadyWindows(samples, fs, first, span, tStart, tLen, harmonicSettings) {
+        const nLen = Math.trunc(tLen * fs);
+        const ref = windowLevelDb(samples, first.i0, first.i1);
+        const windows = [[tStart, first.f0, 0]];
+        for (let k = 1; ; k++) {
+            const ts = tStart + k * WINDOW_HOP_SECONDS;
+            const i0 = first.onset + Math.trunc(ts * fs);
+            if (ts + tLen > tStart + span + 1e-9 || i0 + nLen > samples.length) break;
+            const level = windowLevelDb(samples, i0, i0 + nLen) - ref;
+            if (level < -WINDOW_DROP_DB) break;
+            let f0;
+            try {
+                f0 = analyzeHarmonic(samples, fs, { ...harmonicSettings, tStart: ts, tLen }).f0;
+            } catch (e) {
+                break;
+            }
+            windows.push([ts, f0, level]);
+        }
+        return windows;
+    }
+
+    // ---------------------------------------------------------------- analysis
+
+    // Analyze a recording with the chosen method ('peaks' or 'harmonic'), or
+    // choose one ('auto'). The result is that of analyzePeaks or
+    // analyzeHarmonic, plus classification (the automatic choice and its
+    // reason; null when the method was given) and clip (null, or the number
+    // of clipped samples, the first and last, and how many fall inside the
+    // analysed stretch, which ends at sample iEnd). fMin null or absent: the
+    // method's own floor.
+    //
+    // For the harmonic method, windows lists the fits on successive windows
+    // (see steadyWindows); the reading fReading is their median, and
+    // spreadCents is the median distance from it (half the windows lie within
+    // this many cents of the reading; null for a single window). The peaks,
+    // series, f0 and B are those of the first window. Chimes use one early
+    // window: their tone decays, and mode 1 is clearest at the start.
+    function analyze(samples, fs, { method = 'auto', clipped = null, tStart = 0.15, tLen = 1, fMin = null,
+        fMax = 8000, snrDb = 20, rangeDb = 60, pairPct = 5, span = 2 } = {}) {
+        const common = { tStart, tLen, fMax, snrDb, rangeDb };
+        let cls = null, h = null;
+        if (method === 'auto') {
+            ({ classification: cls, harmonic: h } = classify(samples, fs, common));
+            method = cls.choice;
+        }
+        let result;
+        if (method === 'harmonic') {
+            result = cls && fMin === null ? h // the classifier's harmonic fit used the same settings
+                : analyzeHarmonic(samples, fs, { ...common, fMin: fMin ?? HARMONIC_FLOOR_HZ });
+        } else if (method === 'peaks') {
+            result = analyzePeaks(samples, fs, { ...common, fMin: fMin ?? CHIME_FLOOR_HZ, pairPct });
+        } else {
+            throw new Error(`Unknown method "${method}".`);
+        }
+        result.classification = cls;
+
+        let iEnd = result.i1; // end of the analysed stretch
+        if (result.method === 'harmonic') {
+            const hs = { fMin: fMin ?? HARMONIC_FLOOR_HZ, fMax, snrDb, rangeDb };
+            const w = steadyWindows(samples, fs, result, span, tStart, tLen, hs);
+            const fMed = median(w.map((row) => row[1]));
+            result.windows = w;
+            result.fReading = fMed;
+            result.reading = w.length > 1 ? `median of ${w.length} windows` : 'f0';
+            result.spreadCents = w.length > 1 ? median(w.map((row) => Math.abs(1200 * Math.log2(row[1] / fMed)))) : null;
+            iEnd = result.onset + Math.trunc(w[w.length - 1][0] * fs) + Math.trunc(tLen * fs);
+        }
+        result.iEnd = iEnd;
+
+        result.clip = null;
+        if (clipped && clipped.length) {
+            result.clip = {
+                count: clipped.length, first: clipped[0], last: clipped[clipped.length - 1],
+                inWindow: clipped.filter((i) => i >= result.i0 && i < iEnd).length,
+            };
+        }
+        return result;
+    }
+
+    return {
+        CHIME_FLOOR_HZ, HARMONIC_FLOOR_HZ, WINDOW_HOP_SECONDS,
+        noteAndCents, readWav, findClipping, writeWav, prepare, findOnset, blackmanHarris, fft, prominence, medianAround,
+        findSpectralPeaks, analyzePeaks, matchSeries, fitStiffString, analyzeHarmonic, strikeDb, classify,
+        windowLevelDb, steadyWindows, analyze,
+    };
 })();
 // TUNER ENGINE END
     </script>
@@ -620,11 +863,15 @@ const TunerEngine = (() => {
     'use strict';
 
     const $ = (id) => document.getElementById(id);
-    const HARMONIC_NAMES = /^(acoustic|electric|bass|string|whistle|voice)_/i;
+    const HARMONIC_NAMES = /^(acoustic|electric|bass|string|whistle|voice|wind)_/i;
+    const CHIME_NAMES = /^(chime|bar)_/i;
+
+    // The method a file's name implies, or null if the name says nothing
+    const nameSays = (name) => (HARMONIC_NAMES.test(name) ? 'harmonic' : CHIME_NAMES.test(name) ? 'peaks' : null);
     const C = { accent: '#4af', muted: '#889', green: '#3c8', orange: '#fa4', text: '#ccc', grid: '#26262b', axis: '#666' };
     const FONT = '13px system-ui, sans-serif';
 
-    const entries = [];   // { name, fs, samples, method, result, error }
+    const entries = [];   // { name, fs, samples, clipped, method, result, error }
     let current = null;   // the entry shown in the plots and report
     let specView = null;  // [fLo, fHi] in Hz, or null for the default view
 
@@ -637,7 +884,7 @@ const TunerEngine = (() => {
         };
         return {
             method: $('method').value,
-            tStart: num('tStart', 0.15), tLen: num('tLen', 1),
+            tStart: num('tStart', 0.15), tLen: num('tLen', 1), span: num('span', 2),
             fMin: num('fMin', null), fMax: num('fMax', 8000),
             snrDb: num('snrDb', 20), rangeDb: num('rangeDb', 60),
             pairPct: num('pairPct', 5), a4: num('a4', 440),
@@ -646,13 +893,14 @@ const TunerEngine = (() => {
 
     function analyze(entry, s) {
         if (!entry.samples) return; // unreadable file: keep its read error
-        entry.method = s.method !== 'auto' ? s.method : (HARMONIC_NAMES.test(entry.name) ? 'harmonic' : 'peaks');
-        const opts = { tStart: s.tStart, tLen: s.tLen, fMax: s.fMax, snrDb: s.snrDb, rangeDb: s.rangeDb };
-        if (s.fMin !== null) opts.fMin = s.fMin;
+        const method = s.method === 'byname' ? (HARMONIC_NAMES.test(entry.name) ? 'harmonic' : 'peaks') : s.method;
+        entry.byName = s.method === 'byname';
         try {
-            entry.result = entry.method === 'harmonic'
-                ? TunerEngine.analyzeHarmonic(entry.samples, entry.fs, opts)
-                : TunerEngine.analyzePeaks(entry.samples, entry.fs, { ...opts, pairPct: s.pairPct });
+            entry.result = TunerEngine.analyze(entry.samples, entry.fs, {
+                method, clipped: entry.clipped, tStart: s.tStart, tLen: s.tLen, fMin: s.fMin,
+                fMax: s.fMax, snrDb: s.snrDb, rangeDb: s.rangeDb, pairPct: s.pairPct, span: s.span,
+            });
+            entry.method = entry.result.method;
             entry.error = null;
         } catch (e) {
             entry.result = null;
@@ -672,8 +920,8 @@ const TunerEngine = (() => {
             if (!/\.wav$/i.test(file.name)) continue;
             const entry = { name: file.name, method: '' };
             try {
-                const { fs, samples } = TunerEngine.readWav(await file.arrayBuffer());
-                Object.assign(entry, { fs, samples });
+                const { fs, samples, clipped } = TunerEngine.readWav(await file.arrayBuffer());
+                Object.assign(entry, { fs, samples, clipped });
                 analyze(entry, s);
             } catch (e) {
                 entry.error = e.message;
@@ -693,12 +941,8 @@ const TunerEngine = (() => {
     const pairMean = (r, pair) => 0.5 * (r.peaks[pair[0]][0] + r.peaks[pair[1]][0]);
 
     // The one number shown in the results table
-    function headline(r) {
-        if (r.method === 'harmonic') return { label: 'f0', f: r.f0 };
-        const j = argMax(r.peaks.map((p) => p[1]));
-        const pair = r.pairs.find((p) => p.includes(j));
-        return pair ? { label: 'strongest pair mean', f: pairMean(r, pair) } : { label: 'strongest', f: r.peaks[j][0] };
-    }
+    const headline = (r) => ({ label: r.reading + (r.spreadCents != null ? `, ±${r.spreadCents.toFixed(1)} c` : ''), f: r.fReading });
+    const methodName = (m) => (m === 'peaks' ? 'chime' : 'harmonic');
 
     function renderTable() {
         const s = settings();
@@ -715,7 +959,28 @@ const TunerEngine = (() => {
             };
             cell(entry.name);
             if (entry.result) {
-                const h = headline(entry.result);
+                const r = entry.result;
+                const td = document.createElement('td');
+                td.textContent = methodName(r.method) + (r.classification ? ' (auto)' : '');
+                td.title = r.classification ? `Rule ${r.classification.rule}: ${r.classification.reason}` : '';
+                const says = nameSays(entry.name);
+                if (r.classification && says && says !== r.method) {
+                    const mark = document.createElement('span');
+                    mark.className = 'warn';
+                    mark.textContent = ' ≠ name';
+                    td.title += `. The file name says ${methodName(says)}.`;
+                    td.appendChild(mark);
+                }
+                if (r.clip) {
+                    const mark = document.createElement('span');
+                    mark.className = r.clip.inWindow ? 'err' : 'warn';
+                    mark.textContent = ' clipped';
+                    td.title += (td.title ? '. ' : '') + `${r.clip.count} samples at full scale` +
+                        (r.clip.inWindow ? `, ${r.clip.inWindow} inside the analysis window` : ', outside the analysis window');
+                    td.appendChild(mark);
+                }
+                tr.appendChild(td);
+                const h = headline(r);
                 const { name, cents } = TunerEngine.noteAndCents(h.f, s.a4);
                 cell(h.label);
                 cell(h.f.toFixed(entry.result.method === 'harmonic' ? 3 : 2), 'num');
@@ -723,7 +988,7 @@ const TunerEngine = (() => {
                 cell(signed(cents, 1), 'num');
             } else {
                 const td = document.createElement('td');
-                td.colSpan = 4;
+                td.colSpan = 5;
                 td.className = 'err';
                 td.textContent = entry.error;
                 tr.appendChild(td);
@@ -747,10 +1012,11 @@ const TunerEngine = (() => {
 
     function downloadCsv() {
         const s = settings();
-        const rows = [['file', 'method', 'result', 'frequency_hz', 'note', 'cents', 'B', 'lowest_hz', 'strongest_hz', 'error']];
+        const rows = [['file', 'method', 'chosen_by', 'rule', 'reason', 'result', 'frequency_hz', 'note', 'cents', 'spread_cents',
+            'windows', 'B', 'lowest_hz', 'strongest_hz', 'clipped_samples', 'clipped_in_window', 'error']];
         for (const e of entries) {
             if (!e.result) {
-                rows.push([e.name, e.method, '', '', '', '', '', '', '', e.error]);
+                rows.push([e.name, e.method, '', '', '', '', '', '', '', '', '', '', '', '', '', '', e.error]);
                 continue;
             }
             const r = e.result;
@@ -758,8 +1024,12 @@ const TunerEngine = (() => {
             const { name, cents } = TunerEngine.noteAndCents(h.f, s.a4);
             const lowest = r.method === 'harmonic' ? r.peaks[0][0] : r.fLow;
             const strongest = r.peaks[argMax(r.peaks.map((p) => p[1]))][0];
-            rows.push([e.name, r.method, h.label, h.f.toFixed(4), name, cents.toFixed(2),
-                r.method === 'harmonic' ? r.B.toExponential(4) : '', lowest.toFixed(4), strongest.toFixed(4), '']);
+            const c = r.classification;
+            rows.push([e.name, methodName(r.method), c ? 'auto' : e.byName ? 'file name' : 'hand', c ? c.rule : '', c ? c.reason : '',
+                r.reading, h.f.toFixed(4), name, cents.toFixed(2),
+                r.spreadCents != null ? r.spreadCents.toFixed(2) : '', r.windows ? r.windows.length : 1,
+                r.method === 'harmonic' ? r.B.toExponential(4) : '', lowest.toFixed(4), strongest.toFixed(4),
+                r.clip ? r.clip.count : 0, r.clip ? r.clip.inWindow : 0, '']);
         }
         const csv = rows.map((row) => row.map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',')).join('\n');
         const a = document.createElement('a');
@@ -780,8 +1050,20 @@ const TunerEngine = (() => {
 
     function reportHeader(entry) {
         const r = entry.result;
-        return `${entry.name}: ${r.fs} Hz, onset ${(r.onset / r.fs).toFixed(3)} s, ` +
-            `analyzing ${(r.i0 / r.fs).toFixed(3)}–${(r.i1 / r.fs).toFixed(3)} s`;
+        const lines = [`${entry.name}: ${r.fs} Hz, onset ${(r.onset / r.fs).toFixed(3)} s, ` +
+            `analyzing ${(r.i0 / r.fs).toFixed(3)}–${(r.i1 / r.fs).toFixed(3)} s`];
+        const label = r.method === 'peaks' ? 'chime (peaks and split pairs)' : 'harmonic series';
+        const how = r.classification ? `chosen automatically: ${r.classification.reason}` : entry.byName ? 'chosen by file name' : 'chosen by hand';
+        lines.push(`Method: ${label}, ${how}`);
+        const c = r.clip;
+        if (c && c.inWindow) {
+            lines.push(`Warning: the recording clipped inside the analysis window (${c.inWindow} samples at full scale). ` +
+                'Lower the input level and record again.');
+        } else if (c) {
+            lines.push(`Note: the recording clipped at ${(c.first / r.fs).toFixed(3)}–${(c.last / r.fs).toFixed(3)} s (${c.count} samples ` +
+                'at full scale), outside the analysis window, so the reading is unaffected; lower the input level.');
+        }
+        return lines.join('\n');
     }
 
     function noteLine(label, f, a4, digits = 2) {
@@ -806,7 +1088,7 @@ const TunerEngine = (() => {
         });
 
         if (r.pairs.length) {
-            lines.push('', `Split mode pairs (peaks within ${s.pairPct}%):`,
+            lines.push('', `Split mode pairs (peaks within ${r.pairPct}%):`,
                 `${padL('pair', 6)} ${padL('mean (Hz)', 11)} ${padL('beat (Hz)', 10)} ${padL('split (cents)', 14)}  ${padR('note', 5)} ${padL('cents', 6)}`);
             r.pairs.forEach((pair, k) => {
                 const [fa, fb] = [r.peaks[pair[0]][0], r.peaks[pair[1]][0]];
@@ -823,6 +1105,8 @@ const TunerEngine = (() => {
         if (pairOf.has(jStrong) && pairOf.get(jStrong) !== pairOf.get(0)) {
             lines.push(noteLine('Strongest pair mean', pairMean(r, r.pairs[pairOf.get(jStrong)]), s.a4));
         }
+        const { name, cents } = TunerEngine.noteAndCents(r.fReading, s.a4);
+        lines.push('', `${padR('Reading (mode 1):', 21)} ${fixed(r.fReading, 9, 2)} Hz  =  ${name} ${signed(cents, 1)} cents  (${r.reading})`);
         return lines.join('\n');
     }
 
@@ -862,6 +1146,18 @@ const TunerEngine = (() => {
                 `a tuner that picks the strongest peak would read ${strongNote}.`);
         } else if (nStrong === undefined) {
             lines.push(`Note: the strongest peak (${r.peaks[jStrong][0].toFixed(2)} Hz = ${strongNote}) is not part of this series.`);
+        }
+
+        if (r.windows.length > 1) {
+            const tLen = (r.i1 - r.i0) / r.fs;
+            lines.push('', `Windows (${tLen.toFixed(2)} s long, every ${TunerEngine.WINDOW_HOP_SECONDS} s; the table above is the first):`,
+                `${padL('start (s)', 10)} ${padL('f0 (Hz)', 10)} ${padL('cents', 6)} ${padL('level (dB)', 11)}`);
+            for (const [ts, f, lv] of r.windows) {
+                lines.push(`${fixed(ts, 10, 2)} ${fixed(f, 10, 3)} ${signed(1200 * Math.log2(f / r.fReading), 1, 6)} ${fixed(lv, 11, 1)}`);
+            }
+            const m = TunerEngine.noteAndCents(r.fReading, s.a4);
+            lines.push('', `Reading (median):    ${fixed(r.fReading, 9, 3)} Hz  =  ${m.name} ${signed(m.cents, 1)} cents, ` +
+                `spread ±${r.spreadCents.toFixed(1)} cents (half the windows are within this)`);
         }
         return lines.join('\n');
     }
@@ -932,7 +1228,9 @@ const TunerEngine = (() => {
 
         const r = current.result;
         if (r) {
-            ctx.fillStyle = 'rgba(68, 170, 255, 0.18)';
+            ctx.fillStyle = 'rgba(68, 170, 255, 0.10)'; // the whole analysed stretch (several windows)
+            ctx.fillRect(X(r.i0), 0, X(r.iEnd) - X(r.i0), plotH);
+            ctx.fillStyle = 'rgba(68, 170, 255, 0.18)'; // the first window
             ctx.fillRect(X(r.i0), 0, X(r.i1) - X(r.i0), plotH);
         }
 
@@ -1169,6 +1467,7 @@ registerProcessor('capture-processor', CaptureProcessor);
     const TRIGGER_RATIO = 4;       // note = block RMS 4x (12 dB) above background...
     const TRIGGER_MIN_RMS = 0.001; // ...and above -60 dBFS
     const WAIT_SECONDS = 10;       // give up if no note arrives
+    const MAX_EXTEND_SECONDS = 2;  // longest extension for a note that starts softly (see extendCapture)
 
     const live = {
         state: 'off',   // off | idle | armed | recording
@@ -1272,14 +1571,43 @@ registerProcessor('capture-processor', CaptureProcessor);
                 const s = settings();
                 live.state = 'recording';
                 live.trigger = live.written - batch.length;
-                live.captureEnd = live.trigger + Math.round((s.tStart + s.tLen + 0.5) * live.fs);
+                live.captureEnd = live.trigger + Math.round((s.tStart + Math.max(s.tLen, s.span) + 0.5) * live.fs);
+                live.planned = live.captureEnd;
                 liveStatus(`Recording ${((live.captureEnd - live.trigger) / live.fs + PRE_ROLL).toFixed(1)} s…`);
             } else if (live.written - live.armedAt > WAIT_SECONDS * live.fs) {
                 endMeasure(`No note heard in ${WAIT_SECONDS} s. Press Measure before playing; the room must be quieter than the note.`);
             }
         } else if (live.state === 'recording' && live.written >= live.captureEnd) {
-            finishCapture();
+            if (!extendCapture()) finishCapture();
         }
+    }
+
+    // The captured samples from the pre-roll to the latest sample
+    function captured() {
+        const ring = live.ring;
+        const start = Math.max(live.trigger - Math.round(PRE_ROLL * live.fs), live.written - ring.length);
+        const samples = new Float64Array(live.written - start);
+        for (let i = 0; i < samples.length; i++) samples[i] = ring[(start + i) % ring.length];
+        return { start, samples };
+    }
+
+    // Measure triggers as soon as the sound is clearly above the room, but the
+    // analysis starts from the note's onset as the engine finds it (where the
+    // sound reaches 30% of its peak). A note that starts softly or swells gets
+    // there well after the trigger, leaving too little recording for all the
+    // windows. If so, keep recording until Start + Span (or Length) + 0.25 s
+    // after the onset, but at most MAX_EXTEND_SECONDS longer than planned.
+    // Returns true if the capture was extended.
+    function extendCapture() {
+        const s = settings();
+        const { start, samples } = captured();
+        const onset = TunerEngine.findOnset(TunerEngine.prepare(samples), live.fs);
+        const need = start + onset + Math.round((s.tStart + Math.max(s.tLen, s.span) + 0.25) * live.fs);
+        const limit = live.planned + Math.round(MAX_EXTEND_SECONDS * live.fs);
+        if (need <= live.written || live.written >= limit) return false;
+        live.captureEnd = Math.min(need, limit);
+        liveStatus('The note started softly; recording a little longer…');
+        return true;
     }
 
     function measure() {
@@ -1303,14 +1631,13 @@ registerProcessor('capture-processor', CaptureProcessor);
     }
 
     function finishCapture() {
-        const ring = live.ring;
-        const start = Math.max(live.trigger - Math.round(PRE_ROLL * live.fs), live.written - ring.length);
-        const samples = new Float64Array(live.captureEnd - start);
-        for (let i = 0; i < samples.length; i++) samples[i] = ring[(start + i) % ring.length];
+        const { samples } = captured();
 
         live.count++;
         const sound = $('liveSound').value;
-        const entry = { name: `${sound}_live${String(live.count).padStart(2, '0')}.wav`, fs: live.fs, samples, method: '' };
+        const nn = String(live.count).padStart(2, '0');
+        const clipped = TunerEngine.findClipping(Array.from(samples, (v) => Math.abs(v) >= 0.999)); // full scale is 1
+        const entry = { name: sound ? `${sound}_live${nn}.wav` : `live${nn}.wav`, fs: live.fs, samples, clipped, method: '' };
         analyze(entry, settings());
         entries.push(entry);
         current = entry;
@@ -1353,7 +1680,7 @@ registerProcessor('capture-processor', CaptureProcessor);
         addFiles(e.dataTransfer.files);
     });
 
-    for (const id of ['method', 'tStart', 'tLen', 'fMin', 'fMax', 'snrDb', 'rangeDb', 'pairPct']) {
+    for (const id of ['method', 'tStart', 'tLen', 'span', 'fMin', 'fMax', 'snrDb', 'rangeDb', 'pairPct']) {
         $(id).addEventListener('change', () => {
             specView = null;
             analyzeAll();
