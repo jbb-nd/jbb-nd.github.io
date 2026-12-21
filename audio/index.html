@@ -1756,7 +1756,7 @@ registerProcessor('capture-processor', CaptureProcessor);
         a.href = URL.createObjectURL(new Blob([csv + '\n'], { type: 'text/csv' }));
         a.download = 'measurements.csv';
         a.click();
-        URL.revokeObjectURL(a.href);
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000); // Safari may still be reading the file
     }
 
     // ---------------------------------------------------- details: report
@@ -1905,7 +1905,7 @@ registerProcessor('capture-processor', CaptureProcessor);
         a.href = URL.createObjectURL(new Blob([TunerEngine.writeWav(take.samples, take.fs)], { type: 'audio/wav' }));
         a.download = shown.rec ? `measurement_${String(shown.rec.n).padStart(2, '0')}.wav` : 'last_try.wav';
         a.click();
-        URL.revokeObjectURL(a.href);
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000); // Safari may still be reading the file
     }
 
     // -------------------------------------------------- details: spectrum
