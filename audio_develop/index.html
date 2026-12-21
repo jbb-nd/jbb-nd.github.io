@@ -31,6 +31,14 @@
         .level { height: 8px; background: #000; border-radius: 4px; overflow: hidden; }
         #levelBar { height: 100%; width: 0; background: #3c8; }
         #liveStatus { color: #ececec; font-size: 0.88rem; }
+        .live-tuner { background: #000; border-radius: 6px; padding: 10px 14px; }
+        .live-tuner.held { opacity: 0.45; }
+        #liveNote { font-size: 2.4rem; font-weight: 600; color: #ececec; line-height: 1.1; min-width: 3.2em; display: inline-block; }
+        #liveCents { font-size: 1.3rem; color: #ececec; font-variant-numeric: tabular-nums; }
+        #liveHz { font-size: 0.95rem; color: #ccc; font-variant-numeric: tabular-nums; }
+        .cents-bar { position: relative; height: 12px; background: #16161a; border-radius: 6px; margin: 6px 0 4px; }
+        .cents-bar .tick { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #3c8; }
+        #centsMarker { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 5px; background: #4af; display: none; }
         body.dragging .drop-target { outline: 2px dashed #4af; outline-offset: 4px; }
     </style>
 </head>
@@ -92,9 +100,31 @@
                 </div>
                 <div class="level mt-2"><div id="levelBar"></div></div>
                 <div id="levelText" class="drop-hint">Microphone off.</div>
+                <div class="live-tuner mt-2" id="liveTuner">
+                    <div class="d-flex align-items-baseline gap-3 flex-wrap">
+                        <span id="liveNote">--</span>
+                        <span id="liveCents"></span>
+                        <span id="liveHz"></span>
+                    </div>
+                    <div class="cents-bar"><div class="tick"></div><div id="centsMarker"></div></div>
+                    <div class="d-flex justify-content-between drop-hint"><span>−50</span><span>in tune ±3 cents</span><span>+50</span></div>
+                </div>
+                <div class="d-flex gap-2 align-items-center mt-1 flex-wrap">
+                    <label for="liveWindow" class="mb-0">Live window</label>
+                    <select id="liveWindow" class="form-select form-select-sm" style="width: auto;">
+                        <option value="0.25">0.25 s</option>
+                        <option value="0.5" selected>0.5 s</option>
+                        <option value="1">1 s</option>
+                    </select>
+                    <span id="liveInfo" class="drop-hint">Live display off.</span>
+                </div>
                 <div id="liveStatus" class="mt-1">Start the microphone, press Measure, then play one note.</div>
                 <div id="micInfo" class="drop-hint mt-1"></div>
                 <div class="drop-hint mt-1">
+                    Live display (experiment): every 0.25 s the engine analyzes the latest Live window of sound with the Method above
+                    (Auto: harmonic fit if 6+ harmonics or a strong harmonic below 700 Hz, otherwise the strongest peak above 600 Hz with its split
+                    partner; a live window has no strike to measure). It shows the median of the last 3 readings, starts afresh when the note
+                    jumps by more than 50 cents, and holds the last reading (dimmed) for 3 s after the sound drops below −55 dBFS or stops giving a reading.
                     The label only names the capture (e.g. <code>whistle_live01.wav</code>); the Method above chooses the analysis,
                     and with Auto a ≠ mark in Results flags a label the classifier disagrees with.
                     Measure waits for a level about 12 dB above the background, then records from 0.3 s before the note
@@ -715,8 +745,10 @@ const TunerEngine = (() => {
     // applies four rules in order:
     //   1. RICH_HARMONICS or more harmonics -> harmonic (strings, rich
     //      whistles, voice, brass). Chimes show at most 3.
-    //   2. A peak below NOT_CHIME_BELOW_HZ within LOW_PEAK_DB of the strongest
-    //      -> harmonic. No chime sounds that low; a low whistle does.
+    //   2. A peak of the fitted series below NOT_CHIME_BELOW_HZ, within
+    //      LOW_PEAK_DB of the strongest -> harmonic. No chime sounds that low;
+    //      a low whistle does. Only series peaks count: as a chime fades, room
+    //      noise below 700 Hz can come within LOW_PEAK_DB of it.
     //   3. A strike of STRIKE_DB or more above the steady level -> peaks (chime).
     //   4. Otherwise -> harmonic (a pure-toned whistle, a steady test tone).
     // Returns { classification: { choice, rule, reason, nHarmonics, strikeDb,
@@ -727,9 +759,10 @@ const TunerEngine = (() => {
         const nHarm = h.series.length;
         const s = strikeDb(samples, fs, h.onset, h.i0, h.i1);
         const dbMax = Math.max(...h.peaks.map((p) => p[1]));
-        let jLow = -1; // the strongest peak below NOT_CHIME_BELOW_HZ within LOW_PEAK_DB of the strongest
+        const inSeries = new Set(h.series.map(([, j]) => j));
+        let jLow = -1; // the strongest series peak below NOT_CHIME_BELOW_HZ within LOW_PEAK_DB of the strongest
         h.peaks.forEach(([f, d], j) => {
-            if (f < NOT_CHIME_BELOW_HZ && d - dbMax >= -LOW_PEAK_DB && (jLow < 0 || d > h.peaks[jLow][1])) jLow = j;
+            if (inSeries.has(j) && f < NOT_CHIME_BELOW_HZ && d - dbMax >= -LOW_PEAK_DB && (jLow < 0 || d > h.peaks[jLow][1])) jLow = j;
         });
         const lowPeak = jLow >= 0 ? [h.peaks[jLow][0], h.peaks[jLow][1] - dbMax] : null;
         const plural = nHarm === 1 ? 'harmonic' : 'harmonics';
@@ -848,7 +881,7 @@ const TunerEngine = (() => {
     }
 
     return {
-        CHIME_FLOOR_HZ, HARMONIC_FLOOR_HZ, WINDOW_HOP_SECONDS,
+        CHIME_FLOOR_HZ, HARMONIC_FLOOR_HZ, WINDOW_HOP_SECONDS, RICH_HARMONICS, NOT_CHIME_BELOW_HZ, LOW_PEAK_DB,
         noteAndCents, readWav, findClipping, writeWav, prepare, findOnset, blackmanHarris, fft, prominence, medianAround,
         findSpectralPeaks, analyzePeaks, matchSeries, fitStiffString, analyzeHarmonic, strikeDb, classify,
         windowLevelDb, steadyWindows, analyze,
@@ -1477,6 +1510,95 @@ registerProcessor('capture-processor', CaptureProcessor);
         background: 0, armedAt: 0, trigger: 0, captureEnd: 0, count: 0,
     };
 
+    // ------------------------------------------- live display (experiment)
+    // A clip-on-tuner-style display: the engine on the latest short window of
+    // sound, several times a second, smoothed, holding the last reading as
+    // the note fades. Measure stays the accurate, recorded reading.
+
+    const LIVE_HOP_MS = 250;                // update interval
+    const LIVE_MIN_RMS = 10 ** (-55 / 20);  // quieter than this: hold the last reading
+    const LIVE_HOLD_SECONDS = 3;            // then clear it
+    const LIVE_SMOOTH = 3;                  // median of this many readings
+    const LIVE_JUMP_CENTS = 50;             // a bigger change is a new note: start afresh
+    const liveTuner = { timer: null, history: [], lastGood: 0, times: [] };
+
+    // One reading from a short window of samples: { f, how }
+    function liveReading(x, fs, secs, s) {
+        const common = { tStart: 0, tLen: secs, fMax: s.fMax, snrDb: s.snrDb, rangeDb: s.rangeDb };
+        const chime = () => ({ f: TunerEngine.analyzePeaks(x, fs, { ...common, fMin: s.fMin ?? TunerEngine.CHIME_FLOOR_HZ, pairPct: s.pairPct }).fReading, how: 'chime' });
+        if (s.method === 'peaks') return chime();
+        const h = TunerEngine.analyzeHarmonic(x, fs, { ...common, fMin: s.fMin ?? TunerEngine.HARMONIC_FLOOR_HZ });
+        const harmonic = { f: h.f0, how: `harmonic, ${h.series.length} harmonics` };
+        if (s.method === 'harmonic') return harmonic;
+        // Auto: rules 1 and 2 of the classifier; a short live window has no strike to measure
+        const dbMax = Math.max(...h.peaks.map((p) => p[1]));
+        const lowPeak = h.series.some(([, j]) => h.peaks[j][0] < TunerEngine.NOT_CHIME_BELOW_HZ && h.peaks[j][1] - dbMax >= -TunerEngine.LOW_PEAK_DB);
+        return h.series.length >= TunerEngine.RICH_HARMONICS || lowPeak ? harmonic : chime();
+    }
+
+    function liveUpdate() {
+        if (live.state === 'off' || live.written === 0) return;
+        const s = settings();
+        const secs = parseFloat($('liveWindow').value);
+        const n = Math.round(secs * live.fs);
+        if (live.written < n) return;
+        const ring = live.ring;
+        const x = new Float64Array(n);
+        let sum = 0;
+        for (let i = 0; i < n; i++) {
+            x[i] = ring[(live.written - n + i) % ring.length];
+            sum += x[i] * x[i];
+        }
+        let reading = null;
+        const t0 = performance.now();
+        if (Math.sqrt(sum / n) >= LIVE_MIN_RMS) {
+            try {
+                reading = liveReading(x, live.fs, secs, s);
+            } catch (e) {
+                reading = null; // no clear peaks, or the note started inside the window
+            }
+        }
+        const ms = performance.now() - t0;
+        if (reading) {
+            liveTuner.times.push(ms);
+            if (liveTuner.times.length > 20) liveTuner.times.shift();
+        }
+        showLive(reading, s);
+    }
+
+    function showLive(reading, s) {
+        const now = performance.now() / 1000;
+        const h = liveTuner.history;
+        if (reading) {
+            if (h.length && Math.abs(1200 * Math.log2(reading.f / median(h.map((r) => r.f)))) > LIVE_JUMP_CENTS) h.length = 0;
+            h.push(reading);
+            if (h.length > LIVE_SMOOTH) h.shift();
+            liveTuner.lastGood = now;
+        } else if (h.length && now - liveTuner.lastGood > LIVE_HOLD_SECONDS) {
+            h.length = 0;
+        }
+        const t = liveTuner.times;
+        const timing = t.length ? ` · analysis ${median(t).toFixed(0)} ms (median), every ${LIVE_HOP_MS} ms` : '';
+        $('liveTuner').classList.toggle('held', !reading && h.length > 0);
+        if (!h.length) {
+            $('liveNote').textContent = '--';
+            $('liveCents').textContent = $('liveHz').textContent = '';
+            $('centsMarker').style.display = 'none';
+            $('liveInfo').textContent = 'Listening…' + timing;
+            return;
+        }
+        const f = median(h.map((r) => r.f));
+        const { name, cents } = TunerEngine.noteAndCents(f, s.a4);
+        $('liveNote').textContent = name;
+        $('liveCents').textContent = signed(cents, 1) + ' cents';
+        $('liveHz').textContent = f.toFixed(2) + ' Hz';
+        const marker = $('centsMarker');
+        marker.style.display = 'block';
+        marker.style.left = `${50 + Math.max(-50, Math.min(50, cents))}%`;
+        marker.style.background = Math.abs(cents) <= 3 ? '#3c8' : '#4af';
+        $('liveInfo').textContent = h[h.length - 1].how + (reading ? '' : ' · held') + timing;
+    }
+
     const dbfs = (rms) => (rms > 0 ? 20 * Math.log10(rms) : -Infinity);
     const fmtDb = (rms) => (rms > 0 ? `${dbfs(rms).toFixed(1)} dBFS` : '−∞ dBFS');
 
@@ -1528,6 +1650,7 @@ registerProcessor('capture-processor', CaptureProcessor);
                 [flag('echo cancellation', st.echoCancellation), flag('noise suppression', st.noiseSuppression),
                     flag('auto gain', st.autoGainControl)].join(', ') + '.';
             live.state = 'idle';
+            liveTuner.timer = setInterval(liveUpdate, LIVE_HOP_MS);
             $('micButton').textContent = 'Stop microphone';
             $('measureButton').disabled = false;
             liveStatus('Press Measure, then play one note.');
@@ -1548,6 +1671,13 @@ registerProcessor('capture-processor', CaptureProcessor);
         $('levelBar').style.width = '0';
         $('levelText').textContent = 'Microphone off.';
         $('micInfo').textContent = '';
+        clearInterval(liveTuner.timer);
+        Object.assign(liveTuner, { timer: null, history: [], lastGood: 0, times: [] });
+        $('liveTuner').classList.remove('held');
+        $('liveNote').textContent = '--';
+        $('liveCents').textContent = $('liveHz').textContent = '';
+        $('centsMarker').style.display = 'none';
+        $('liveInfo').textContent = 'Live display off.';
     }
 
     // Called for every batch of samples from the worklet
